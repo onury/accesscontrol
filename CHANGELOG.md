@@ -3,6 +3,15 @@
 All notable changes to this project will be documented in this file. The format is based on [Keep a Changelog](http://keepachangelog.com/en/1.0.0/) and this project adheres to [Semantic Versioning](http://semver.org).
 
 
+## Unreleased
+
+### Fixed
+- A `Permission` now resolves against the query it was made from. It used to keep the fluent query's own state, so building another check on the same query before reading `grantedAsync` changed what the earlier one resolved: `const q = ac.can('user', ctx); const del = q.deleteAny('vault'); q.readAny('public'); await del.grantedAsync` answered for `read` on `public`, while `del.action` and `del.resource` still said `delete` and `vault`. Only checks that defer to the async path (a rule with a `{ fn }` condition) were affected; a sync check resolves when it is made.
+- `ac.can(queryInfo)` no longer writes the action and possession into the object you pass, and a later change to that object, or to a role array in it, no longer reaches a check made from it.
+
+### Security
+- The fix above closes an authorization bypass in 3.0.0–3.1.2 (CWE-863): a reused query could turn a pending denial into an allow, or an allow into a denial. If you can't upgrade yet, make a new `ac.can(role, context)` for every check, or use `checkAsync()`.
+
 ## 3.1.2 (2026-11-14)
 
 ### Fixed

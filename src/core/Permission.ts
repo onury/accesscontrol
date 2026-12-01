@@ -73,7 +73,13 @@ export class Permission {
    */
   constructor(grants: IGrants, query: IQueryInfo, options?: IResolveOptions) {
     this._grants = grants;
-    this._query = query;
+    // Snapshot the query: a deferred (async) resolution must read the tuple this
+    // permission was made from, never a later state of the caller's object or of
+    // a reused fluent `Query`.
+    this._query = Object.freeze({
+      ...query,
+      role: Array.isArray(query.role) ? query.role.concat() : query.role
+    });
     this._options = options;
     const action = String(query.action ?? '');
     this._ = {

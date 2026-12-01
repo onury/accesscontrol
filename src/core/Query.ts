@@ -64,7 +64,8 @@ export class Query {
             code: ecode(this._resolve.errorCodePrefix, ErrorCode.INVALID_QUERY)
           });
       } else {
-        this._ = roleOrInfo as IQueryInfo;
+        // a copy: building on the query never writes into the caller's object.
+        this._ = { ...(roleOrInfo as IQueryInfo) };
         // a context carried on the query object merges in (per-check wins).
         /* istanbul ignore next -- both arms exercised; istanbul mis-maps the guard */
         if (this._.context) this._ctx = { ...this._ctx, ...this._.context };

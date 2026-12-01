@@ -335,3 +335,64 @@ describe('Security: introspection getters are inert; the engine is fault-isolate
     ).toContain('nesting too deep');
   });
 });
+
+describe('Security: a deferred decision stays bound to the query that made it', () => {
+  /** `user` may read `public` and delete `vault`, each behind an async condition. */
+  function policy(): AccessControl {
+    const ac = new AccessControl();
+    ac.defineCondition('vip', async (ctx: any) => ctx.user?.vip === true);
+    ac.defineCondition('admin', async (ctx: any) => ctx.user?.admin === true);
+    ac.grant('user').where({ fn: 'vip' }).readAny('public', ['*']);
+    ac.grant('user').where({ fn: 'admin' }).deleteAny('vault', ['*']);
+    return ac;
+  }
+  const ctx = { user: { vip: true, admin: false } };
+
+  test('reusing a fluent query never turns a pending deny into an allow', async () => {
+    const q = policy().can('user', ctx);
+    const del = q.deleteAny('vault');
+    const read = q.readAny('public');
+    expect(del.action).toBe('delete');
+    expect(del.resource).toBe('vault');
+    expect(await del.grantedAsync).toBe(false);
+    expect(await read.grantedAsync).toBe(true);
+  });
+
+  test('reusing a fluent query never turns a pending allow into a deny', async () => {
+    const q = policy().can('user', ctx);
+    const read = q.readAny('public');
+    const del = q.deleteAny('vault');
+    expect(await read.grantedAsync).toBe(true);
+    expect(await del.grantedAsync).toBe(false);
+  });
+
+  test('a later role set on the query never reaches a pending permission', async () => {
+    const ac = policy();
+    ac.grant('admin').where({ fn: 'vip' }).deleteAny('vault', ['*']);
+    const q = ac.can('user', ctx);
+    const del = q.deleteAny('vault');
+    q.role('admin');
+    expect(await del.grantedAsync).toBe(false);
+  });
+
+  test('the caller’s query object is never written into, and later changes to it never reach a check', async () => {
+    const info: any = { role: 'user', resource: 'vault' };
+    const del = policy().can(info, ctx).deleteAny();
+    expect(info).toEqual({ role: 'user', resource: 'vault' });
+    info.resource = 'public';
+    info.action = 'read';
+    expect(await del.grantedAsync).toBe(false);
+  });
+
+  test('a later change to the role array a check was made with never reaches it', async () => {
+    const ac = policy();
+    // `guest` reaches `public` only behind a condition this context fails
+    ac.grant('guest').where({ fn: 'admin' }).readAny('public', ['*']);
+    const roles = ['guest'];
+    const checked = ac.check({ role: roles, resource: 'public', action: 'read:any', context: ctx });
+    const fluent = ac.can(roles, ctx).readAny('public');
+    roles[0] = 'user';
+    expect(await checked.grantedAsync).toBe(false);
+    expect(await fluent.grantedAsync).toBe(false);
+  });
+});
