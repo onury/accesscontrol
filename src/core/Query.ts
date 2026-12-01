@@ -64,8 +64,10 @@ export class Query {
             code: ecode(this._resolve.errorCodePrefix, ErrorCode.INVALID_QUERY)
           });
       } else {
-        // a copy: building on the query never writes into the caller's object.
-        this._ = { ...(roleOrInfo as IQueryInfo) };
+        // a copy (role array too): building on the query never writes into the
+        // caller's object, and a later change to it never reaches a check.
+        const info = roleOrInfo as IQueryInfo;
+        this._ = { ...info, role: Array.isArray(info.role) ? info.role.concat() : info.role };
         // a context carried on the query object merges in (per-check wins).
         /* istanbul ignore next -- both arms exercised; istanbul mis-maps the guard */
         if (this._.context) this._ctx = { ...this._ctx, ...this._.context };
@@ -102,7 +104,7 @@ export class Query {
    * @returns - Self instance of `Query`.
    */
   role(role: string | string[]): Query {
-    this._.role = role;
+    this._.role = Array.isArray(role) ? role.concat() : role;
     return this;
   }
 
@@ -335,9 +337,10 @@ export class Query {
     this._.action = action;
     this._.possession = possession;
     if (resource) this._.resource = resource;
+    // each permission gets its own context copy, never one shared with its siblings
     return new Permission(this._grants, this._, {
       ...this._resolve,
-      context: this._ctx
+      context: { ...this._ctx }
     });
   }
 }

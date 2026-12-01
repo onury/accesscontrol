@@ -14,7 +14,8 @@ import {
   GROUP_SEPARATOR,
   resolveAccess,
   resolveAccessAsync,
-  toStringArray
+  toStringArray,
+  type
 } from '../utils/index.js';
 
 /**
@@ -75,19 +76,24 @@ export class Permission {
     this._grants = grants;
     // Snapshot the query: a deferred (async) resolution must read the tuple this
     // permission was made from, never a later state of the caller's object or of
-    // a reused fluent `Query`.
-    this._query = Object.freeze({
-      ...query,
-      role: Array.isArray(query.role) ? query.role.concat() : query.role
-    });
+    // a reused fluent `Query`. A value that isn't an object is kept as is, so
+    // validation still rejects it as an invalid query.
+    const q: IQueryInfo =
+      type(query) === 'object'
+        ? Object.freeze({
+            ...query,
+            role: Array.isArray(query.role) ? query.role.concat() : query.role
+          })
+        : query;
+    this._query = q;
     this._options = options;
-    const action = String(query.action ?? '');
+    const action = String(q.action ?? '');
     this._ = {
-      roles: toStringArray(query.role),
-      resource: query.resource ?? '',
+      roles: toStringArray(q.role),
+      resource: q.resource ?? '',
       action: action.split(':')[0],
       possession:
-        (query.possession as 'own' | 'any' | undefined) ??
+        (q.possession as 'own' | 'any' | undefined) ??
         (action.split(':')[1] as 'own' | 'any' | undefined) ??
         'any'
     };
@@ -95,7 +101,7 @@ export class Permission {
     // before — except a custom/async `{ fn }` condition, which defers to the
     // async path instead of throwing at construction.
     try {
-      const res = resolveAccess(grants, query, options);
+      const res = resolveAccess(grants, q, options);
       this._.attributes = res.attributes;
       this._.possession = res.possession;
       this._reason = res.reason;
@@ -212,6 +218,11 @@ export class Permission {
    * `{ fn }` conditions (and works for fully-declarative checks too). After it
    * resolves, the sync `attributes`/`granted`/`filter` accessors are usable.
    *
+   * It resolves the query this permission was made from: later calls on the
+   * same `Query`, or changes to the object or role array you passed, never
+   * reach it. The context is copied one level deep, so a change to a nested
+   * object in it (`ctx.user.admin = true`) before this resolves does.
+   *
    * @example
    * if (await ac.can('user', ctx).readAny('post').grantedAsync) { … }
    */
@@ -288,7 +299,8 @@ export class Permission {
     emitter.emit('access', {
       name: 'access',
       timestamp: Date.now(),
-      roles: this._.roles,
+      // copies: a listener never reaches this permission's own state
+      roles: this._.roles.concat(),
       resource: this._.resource,
       category: this._.resource.includes(GROUP_SEPARATOR)
         ? this._.resource.split(GROUP_SEPARATOR)[0]
@@ -296,7 +308,7 @@ export class Permission {
       action: parts[0],
       possession,
       granted: Permission._hasGrant(attrs),
-      attributes: attrs,
+      attributes: attrs.concat(),
       reason: this._reason,
       context: this._options?.context
     });
@@ -315,7 +327,7 @@ export class Permission {
           ? err
           : new AccessControlError(err instanceof Error ? err.message : String(err)),
       operation: 'check',
-      roles: this._.roles,
+      roles: this._.roles.concat(),
       resource: this._.resource,
       action: parts[0]
     });

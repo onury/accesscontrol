@@ -384,15 +384,58 @@ describe('Security: a deferred decision stays bound to the query that made it', 
     expect(await del.grantedAsync).toBe(false);
   });
 
-  test('a later change to the role array a check was made with never reaches it', async () => {
+  test('a change to the caller’s query object before the action method never reaches the query', async () => {
+    const ac = policy();
+    ac.grant('guest').where({ fn: 'admin' }).readAny('public', ['*']);
+    const info: any = { role: 'guest', resource: 'vault' };
+    const q = ac.can(info, ctx);
+    info.role = 'user';
+    info.resource = 'public';
+    expect(await q.readAny().grantedAsync).toBe(false); // guest on vault: no grant
+
+    const arr: any = { role: ['guest'] };
+    const q2 = ac.can(arr, ctx);
+    arr.role.push('user');
+    const p = q2.readAny('public');
+    expect(p.roles).toEqual(['guest']);
+    expect(await p.grantedAsync).toBe(false);
+
+    const roles = ['guest'];
+    const q3 = ac.can('user', ctx).role(roles);
+    roles[0] = 'user';
+    expect(await q3.readAny('public').grantedAsync).toBe(false);
+  });
+
+  test('a later change to the role array a check was made with never reaches it, its getters or its audit event', async () => {
     const ac = policy();
     // `guest` reaches `public` only behind a condition this context fails
     ac.grant('guest').where({ fn: 'admin' }).readAny('public', ['*']);
+    const logged: string[][] = [];
+    ac.on('access', (e: any) => logged.push(e.roles));
     const roles = ['guest'];
     const checked = ac.check({ role: roles, resource: 'public', action: 'read:any', context: ctx });
     const fluent = ac.can(roles, ctx).readAny('public');
     roles[0] = 'user';
+    expect(checked.roles).toEqual(['guest']);
+    expect(fluent.roles).toEqual(['guest']);
     expect(await checked.grantedAsync).toBe(false);
     expect(await fluent.grantedAsync).toBe(false);
+    expect(logged).toEqual([['guest'], ['guest']]);
+  });
+
+  test('an access listener never reaches a permission’s state or a sibling check’s context', async () => {
+    const ac = policy();
+    ac.grant('user').readAny('plain', ['title']);
+    ac.on('access', (e: any) => {
+      e.roles.push('admin');
+      e.attributes.push('secret');
+      if (e.context?.user) e.context.user = { admin: true };
+    });
+    const q = ac.can('user', { user: { admin: false } });
+    const del = q.deleteAny('vault'); // deferred
+    const plain = q.readAny('plain'); // sync: emits now
+    expect(plain.attributes).toEqual(['title']);
+    expect(plain.roles).toEqual(['user']);
+    expect(await del.grantedAsync).toBe(false);
   });
 });
