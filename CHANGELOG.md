@@ -3,7 +3,7 @@
 All notable changes to this project will be documented in this file. The format is based on [Keep a Changelog](http://keepachangelog.com/en/1.0.0/) and this project adheres to [Semantic Versioning](http://semver.org).
 
 
-## Unreleased
+## 3.1.3 (2026-12-01)
 
 ### Fixed
 - A `Permission` now resolves against the query it was made from. It used to keep the fluent query's own state, so building another check on the same query before reading `grantedAsync` changed what the earlier one resolved: `const q = ac.can('user', ctx); const del = q.deleteAny('vault'); q.readAny('public'); await del.grantedAsync` answered for `read` on `public`, while `del.action` and `del.resource` still said `delete` and `vault`. Only checks that defer to the async path (a rule or `require()` gate with a `{ fn }` condition, through `can()` or `tryCan()`) were affected; a sync check resolves when it is made.
