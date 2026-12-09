@@ -3,7 +3,7 @@
 All notable changes to this project will be documented in this file. The format is based on [Keep a Changelog](http://keepachangelog.com/en/1.0.0/) and this project adheres to [Semantic Versioning](http://semver.org).
 
 
-## Unreleased
+## 3.1.4 (2026-12-09)
 
 ### Fixed
 - `permission.filter()` with a wildcard attribute glob (e.g. `['*', '!items[*].brand']`) no longer throws `Invalid glob notation` when the data has a key that is not a valid identifier (e.g. `'prop/1'`). Such keys are now kept, and wildcards reach into them. Fixed upstream in `notation` 3.0.3 ([notation#47](https://github.com/onury/notation/issues/47)), now the pinned version.
