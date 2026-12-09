@@ -320,6 +320,16 @@ describe('Security: introspection getters are inert; the engine is fault-isolate
     });
   });
 
+  test('permission.filter() strips a denied field under any key, special ones included (notation 3.0.4)', () => {
+    const ac = new AccessControl();
+    ac.grant('user').readAny('account', ['*', '!*.secret']);
+    const permission = ac.can('user').readAny('account');
+    ['prop/1', '', 'x\'"]y', 'a"]b', "a']b", 'a\nb'].forEach((key) => {
+      const record = { [key]: { name: 'x', secret: 's' }, other: { secret: 's' } };
+      expect(permission.filter(record)).toEqual({ [key]: { name: 'x' }, other: {} });
+    });
+  });
+
   test('an IP gate never opens for an address with an octet over 255 (issue #153)', () => {
     const ac = new AccessControl();
     ac.grant('admin').readAny('server');
