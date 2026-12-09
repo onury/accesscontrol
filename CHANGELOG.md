@@ -3,7 +3,7 @@
 All notable changes to this project will be documented in this file. The format is based on [Keep a Changelog](http://keepachangelog.com/en/1.0.0/) and this project adheres to [Semantic Versioning](http://semver.org).
 
 
-## Unreleased
+## 3.1.5 (2026-12-10)
 
 ### Fixed
 - `permission.filter()` with a negated wildcard attribute (e.g. `['*', '!*.secret']`) now strips the denied field under every key. Under an empty-string key (`''`), or a key holding a quote followed by a bracket (e.g. `a"]b`), the field was kept; for the latter, 3.1.3 threw where 3.1.4 let it through. An empty-string key also no longer comes out as `undefined`, and a key with a line break no longer throws. Fixed upstream in `notation` 3.0.4, now the pinned version.
