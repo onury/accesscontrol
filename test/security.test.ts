@@ -303,6 +303,23 @@ describe('Security: introspection getters are inert; the engine is fault-isolate
     expect(out.profile).not.toBe(record.profile);
   });
 
+  test('permission.filter() with a wildcard glob keeps keys that are not identifiers (notation#47)', () => {
+    const ac = new AccessControl();
+    ac.grant('user').readAny('account', ['*', '!name', '!items[*].brand']);
+    const record = {
+      name: 'Fred',
+      'prop/1': 1,
+      items: [
+        { brand: 'Apple', model: 'iPhone' },
+        { brand: 'Samsung', model: 'S26' }
+      ]
+    };
+    expect(ac.can('user').readAny('account').filter(record)).toEqual({
+      'prop/1': 1,
+      items: [{ model: 'iPhone' }, { model: 'S26' }]
+    });
+  });
+
   test('an IP gate never opens for an address with an octet over 255 (issue #153)', () => {
     const ac = new AccessControl();
     ac.grant('admin').readAny('server');

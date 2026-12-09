@@ -75,7 +75,7 @@
   ],
   "dependencies": {
     "dtrexp": "1.3.0",
-    "notation": "3.0.2"
+    "notation": "3.0.3"
   },
   "overrides": {
     "jsdom": "^26",
