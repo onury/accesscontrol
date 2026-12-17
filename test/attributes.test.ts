@@ -63,6 +63,18 @@ describe('Test Suite: attribute sets', () => {
     expect(exact / read).toBeGreaterThan(0.9);
   });
 
+  test('lists for array data and for an object are not combined', () => {
+    for (const combine of [
+      () => subtractAttributes(['*'], [['[0]']]),
+      () => subtractAttributes(['a', 'b'], [['a', '![0]']]),
+      () => subtractAttributes(['[*].id'], [['id']]),
+      () => unionAttributes(['*', '!a'], ['[*].id'])
+    ]) {
+      expect(combine).toThrow('Integrity failed');
+    }
+    expect(subtractAttributes(['["0"].a'], [['b']])).toEqual(['["0"].a']); // a quoted key
+  });
+
   test('lists come out in their shortest form', () => {
     expect(subtractAttributes(['*'], [['a'], ['b', 'a.x']])).toEqual(['*', '!a', '!b']);
     expect(subtractAttributes(['a', 'b'], [['c', 'b.x']])).toEqual(['a', 'b', '!b.x']);

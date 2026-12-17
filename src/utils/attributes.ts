@@ -97,6 +97,16 @@ class Globs {
   }
 }
 
+/**
+ * Throws if some of the globs are for array data (`[0].x`) and others for an
+ * object: they can't both be meant for the same resource.
+ */
+function assertSameRoot(globs: Bare[]): void {
+  const isArray = (g: Bare) => /^!\[[^'"]/.test(g.glob);
+  const other = globs.find((g) => isArray(g) !== isArray(globs[0]));
+  if (other) NotationGlob.normalize([globs[0].absGlob, other.absGlob]);
+}
+
 /** Parses a list in reading order; a negation wins over an equal positive glob. */
 function parse(attributes: string[]): Signed[] {
   const { positive, negative } = split(attributes);
@@ -198,11 +208,7 @@ export function subtractAttributes(allowed: string[], denials: string[][]): stri
     ...list.filter((n) => !n.positive).map((n) => n.glob),
     ...denied.map((d) => d.glob)
   ];
-  // throws if one is for array data and the other for an object, as they can't
-  // both be meant for the same resource
-  const isArray = (g: Bare) => /^!\[[^'"]/.test(g.glob);
-  const other = rulesOut.find((g) => isArray(g) !== isArray(allow[0]));
-  if (other) NotationGlob.normalize([allow[0].absGlob, other.absGlob]);
+  assertSameRoot([...list.map((n) => n.glob), ...denials.flat().map((a) => bare(a.trim()))]);
 
   const verdict = (glob: Bare) =>
     holds(list, glob) &&
@@ -237,6 +243,7 @@ export function unionAttributes(a: string[], b: string[]): string[] {
   if (![...a, ...b].some((x) => x.trim().startsWith('!'))) return NotationGlob.union(a, b);
 
   const [listA, listB] = [parse(a), parse(b)];
+  assertSameRoot([...listA, ...listB].map((n) => n.glob));
   const verdict = (glob: Bare) => holds(listA, glob) || holds(listB, glob);
   const all = [...listA, ...listB].map((n) => n.glob);
   const [negA, negB] = [listA, listB].map((l) => l.filter((n) => !n.positive).map((n) => n.glob));

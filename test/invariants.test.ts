@@ -298,6 +298,7 @@ describe('Invariant: a deny takes away exactly what it names', () => {
 });
 
 describe('Invariant: nothing a role denies is left, however the lists combine', () => {
+  let unread = 0;
   const filtered = (ac: AccessControl, roles: string[], possession: string) => {
     try {
       return leaves(
@@ -307,6 +308,7 @@ describe('Invariant: nothing a role denies is left, however the lists combine', 
           .filter(tree(3, '') as object)
       );
     } catch {
+      unread++;
       return []; // overlapping wildcards that can't be read: it throws, nothing is let through
     }
   };
@@ -341,6 +343,7 @@ describe('Invariant: nothing a role denies is left, however the lists combine', 
       left(filtered(ac, ['c'], 'own'), (p) => (byA(p) || holds(b, p)) && !denies(denyB, p));
     }
     expect(checked).toBeGreaterThan(1200);
+    expect(unread).toBeLessThan(checked * 0.1); // of five checks for each
   }, 120_000);
 });
 
