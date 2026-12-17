@@ -141,6 +141,25 @@ describe('Test Suite: attribute sets', () => {
     expect(performance.now() - start).toBeLessThan(1500);
   });
 
+  test('rules that overlap are never taken at once, however their globs are written', () => {
+    for (const [one, two, kept] of [
+      [['a', '!a.b'], ['a', '!a.*.c'], 'a.b.c'],
+      [['*.a', '!*.a.b'], ['x', '!x.a'], 'x.a.b'],
+      [['["a"]', '!a.b'], ['a', '!a.*.c'], 'a.b.c'],
+      [['a.b', '!a.b.c'], ['a', '!a.*.c.d'], 'a.b.c.d'],
+      [['z', '!z.y'], ['a', '!a.b'], 'a.b']
+    ] as const) {
+      // an object with nothing but that path
+      const data = kept.split('.').reduceRight<any>((value, key) => ({ [key]: value }), 1);
+      for (const rules of [
+        [[...one], [...two]],
+        [[...two], [...one]]
+      ]) {
+        expect(AccessControl.filter(data, subtractAttributes(['*'], rules)), kept).toEqual(data);
+      }
+    }
+  });
+
   test('a deny that contradicts itself denies', () => {
     expect(subtractAttributes(['*'], [['a', '!a']])).toEqual(['*', '!a']);
     expect(subtractAttributes(['*'], [['a', '!a.*']])).toEqual(['*', '!a']);

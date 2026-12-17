@@ -1049,8 +1049,15 @@ describe('Adversarial: what a policy is made of can not be changed or lost on th
   test('an `$extend` that is not a role or a list of them is refused, not read as none', () => {
     for (const $extend of [{ 0: 'b' }, new Set(['b']), 1, true]) {
       expect(grab(list({ b: {}, a: { $extend } })).code).toBe('INVALID_INHERITANCE');
-      expect(grab(list([{ role: 'a', $extend }])).code).toBe('INVALID_INHERITANCE');
+      const e = grab(list([{ role: 'a', $extend }]));
+      expect(e.code).toBe('INVALID_INHERITANCE');
+      expect(e.message).toBe('Invalid $extend, expected a role or an array of roles.');
     }
+    const verbose = () =>
+      new AccessControl({ a: { $extend: 1 } } as any, { engine: { safeErrors: false } });
+    expect(grab(verbose).message).toContain('Got: 1.');
+    const grouped = list([row, { ...row, role: 'g/u' }, { role: 'a', $extend: 'g/u' }])();
+    expect(grouped.can('a').readAny('p').granted).toBe(true);
     expect(list({ b: {}, a: { $extend: 'b' } })().getInheritedRolesOf('a')).toEqual(['b']);
   });
 
@@ -1123,6 +1130,7 @@ describe('Adversarial: what a policy is made of can not be changed or lost on th
     for (const condition of [
       '$.role != "guest" && $.active == true',
       '$.role != guest && active',
+      '$.role != guest || active',
       '$.role == admin || $.role == editor',
       '$.role != $.a $.b',
       '$.role != "a" "b"',
