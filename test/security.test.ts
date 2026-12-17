@@ -1283,8 +1283,6 @@ describe('Adversarial: what a policy is made of can not be changed or lost on th
       '$.role != guest||$.x != 1',
       '$.role != guest and active == true',
       '$.role != guest or age >= 18',
-      '$.status == archived or deleted',
-      '$.status != a AND b',
       '$.role == admin || $.role == editor',
       '$.role != $.a $.b',
       '$.role != "a" "b"',
@@ -1299,6 +1297,8 @@ describe('Adversarial: what a policy is made of can not be changed or lost on th
     }
     const ac = new AccessControl();
     ac.grant('u').where('$.status == in review').readAny('p'); // words, as before
+    ac.grant('w').where('$.status == research and development').readAny('p');
+    expect(ac.can('w', { status: 'research and development' }).readAny('p').granted).toBe(true);
     const regex = new AccessControl({}, { engine: { allowRegex: true } });
     regex.grant('u').where('$.x matches ^(a||b)<=$').readAny('p');
     expect(regex.can('u', { x: 'a<=' }).readAny('p').granted).toBe(true);

@@ -416,9 +416,7 @@ function compileExpression(
   }
   // several words without quotes are one literal (`in review`). but not if they go on
   // with another expression: it would be read as a part of that literal.
-  // `and` and `or` as words too: `$.s == archived or deleted` is no literal anyone means
-  const isPartOfMore = (token: string) =>
-    /^["'[]/.test(token) || isPath(token, pathPrefix) || /^(and|or)$/i.test(token);
+  const isPartOfMore = (token: string) => /^["'[]/.test(token) || isPath(token, pathPrefix);
   const isOneOfMany = rhsTokens.length > 1 && rhsTokens.some(isPartOfMore);
   // (a pattern or a schedule can have any of these characters)
   const isWord = !/^["'[]/.test(rhsTokens[0]) && op !== 'matches' && op !== 'during';

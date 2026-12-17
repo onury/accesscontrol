@@ -7,7 +7,7 @@ All notable changes to this project will be documented in this file. The format 
 
 ### Fixed
 - `action()` and `do()` now check the possession. Since 3.1.6, a typo in it was read as `any`: `ac.grant('u').action('update: own', 'post')` let the role update everyone's posts. The named methods (`updateOwn()` etc.) were not affected.
-- A `require()` gate is stored as a copy, and `lock()` freezes it. Changing the array or object you passed, or a snapshot you restored, used to change the gate: emptying a list could open it, also after `lock()`.
+- A `require()` gate is stored as a copy, and `lock()` freezes it (as plain data: an instance of a class in a condition's `args` stays the caller's own). Changing the array or object you passed, or a snapshot you restored, used to change the gate: emptying a list could open it, also after `lock()`.
 - The same goes for the attributes and conditions of a rule. Changing the array you passed, or the one in a `change` event, used to change the rule: emptying it lifted a deny.
 - `grant(info)` and `deny(info)` no longer change the object you pass. Since 3.1.2, they erased its `attributes`, so using it again granted every attribute.
 - `restore()` is all or nothing. If a part of the snapshot was invalid, it threw but left the new grants in place without their gates. The `change` events now come when all of it is done, and not at all if it fails.
@@ -32,7 +32,7 @@ Load your stored policies in a test before you upgrade. What the library used to
 - An `$extend` that is neither a role nor an array: it was read as none.
 - A malformed possession, in a rule and in a check: `read:`, `read:own:x`, or an `action` of `read:own` with a `possession` of `any`. `tryCan()` denies these.
 - A condition that reads nothing from the context: `env != "dev"` instead of `$.env != "dev"` compared two texts, and always held. So did a comparison to a list (`$.role != [guest, banned]`; use `not in`) and an empty `and`; an empty `or` never did.
-- A string condition with more than one comparison: `$.role != "guest" && $.active == true` was read as a single one with a long literal, and always held. Use `{ and: [...] }`. A literal that has `&&`, `||` or a comparison operator in it, the word `and` or `or`, or a quote, a bracket or a path after its first word, now needs quotes around all of it. Also a condition object with more than one of `and`, `or`, `not` and `fn`: all but one were dropped.
+- A string condition with more than one comparison: `$.role != "guest" && $.active == true` was read as a single one with a long literal, and always held. Use `{ and: [...] }`. A literal that has `&&`, `||` or a comparison operator in it, or a quote, a bracket or a path after its first word, now needs quotes around all of it. Also a condition object with more than one of `and`, `or`, `not` and `fn`: all but one were dropped.
 - A function registered with `defineCondition()` that returns something truthy other than `true`. It was read as `false`, which skipped a deny.
 - A `policy.owner` that is not a function, and an empty `policy.ownerField`: ownership was not enforced at all.
 - `in` with anything but a list or a path to one, which never held; and `where()` without a condition, or an empty one (`''`, `[]`, `{}`) in any form, which made the rule unconditional. In a list row, an empty string is an empty column: no condition.
