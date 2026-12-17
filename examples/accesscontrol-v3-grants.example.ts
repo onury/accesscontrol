@@ -177,7 +177,7 @@ const user = { id: 42 };
 
 ac.can('author', { user, post }).action('publish:own', 'post').granted; // true (own draft)
 ac.can('author').do('publish', 'post').granted;                         // .do() alias
-ac.can('moderator', { user, post }).publish('post').granted;            // false (denied)
+ac.can('moderator', { user, post }).action('publish:own', 'post').granted; // false (denied)
 
 // ----------------------------------------------------------------------------
 // §G) Serialize back to the DB.

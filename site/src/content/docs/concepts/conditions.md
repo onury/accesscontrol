@@ -169,8 +169,10 @@ through untouched.
 
 A leaf string is tokenized into exactly three parts — **`path` `operator`
 `value`** — by recognizing the operator keyword/symbol ([see the table
-above](#operators)). The left side must be a `$.`-path; the right side (the
-**value**) is then *cast* by its token:
+above](#operators)). The left side is a `$.`-path. (It can be a value if the right
+side is a path. A condition with no path at all throws: `env != "dev"` instead of
+`$.env != "dev"` would always hold.) The right side (the **value**) is then *cast* by
+its token:
 
 | Token looks like | Becomes | Example |
 | --- | --- | --- |
@@ -189,7 +191,9 @@ Nesting depth is bounded (deeply nested `and`/`or`/`not` throws), and the whole
 thing is validated on the way in regardless of which form you used.
 
 A string is **one** comparison. `'$.role != "guest" && $.active == true'` throws; combine
-them as `{ and: ['$.role != "guest"', '$.active == true'] }`.
+them as `{ and: ['$.role != "guest"', '$.active == true'] }`. A literal that has `&&`,
+`||` or a comparison operator in it, or a quote after its first word, needs quotes
+around all of it.
 
 :::caution[The type comes from the *token*, not the field — quote when in doubt]
 A plain alphabetic value needs no quotes: `'$.status != locked'` is the idiomatic
@@ -205,7 +209,7 @@ mismatch, not an error). **Quote** anything that could be misread:
 '$.code == "100"'  // string "100"
 '$.code == 007'    // number 7 — leading zero lost!
 '$.flag == "true"' // string, not the boolean
-'$.ref == "$.x"'   // literal string, not a path reference
+'$.ref == "$.x"'   // still a path: quotes don't change that
 ```
 
 These docs quote string literals by convention for exactly this reason; reach for

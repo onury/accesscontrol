@@ -82,7 +82,8 @@ export class Access {
       // should directly commit it to grants.
       // it's a copy: the object is the caller's, who may use it again.
       const info = roleOrInfo as IAccessInfo & { effect?: unknown };
-      this._ = copyOf({ ...info, denied: denied || isDenyEffect(info.effect, this._nameOpts) });
+      const isDeny = isDenyEffect(info.effect, this._nameOpts) || info.denied === true;
+      this._ = copyOf({ ...info, denied: denied || isDeny });
       if (isInfoFulfilled(this._)) {
         commitToGrants(this._grants, this._, this._pathPrefix, this._nameOpts);
         (this._ac as any)._emitChange(this._.denied ? 'deny' : 'grant', {
@@ -93,6 +94,9 @@ export class Access {
         // the list belonged to the action just committed; a chained one
         // starts from the default, as it does after any other commit.
         this._.attributes = undefined;
+        // so did the condition. on a deny, it would let the next one through where it
+        // doesn't hold; a grant keeps it, as it would allow more without.
+        if (this.denied) this._.condition = undefined;
       }
     } else if (roleOrInfo !== undefined) {
       // undefined is allowed (`roleOrInfo` can be omitted) but throw if
@@ -172,6 +176,11 @@ export class Access {
    *   .updateAny('order', ['*']);
    */
   where(condition: ConditionJSON): Access {
+    if (condition === undefined || condition === null) {
+      throw new AccessControlError('Invalid condition, expected a string or an object.', {
+        code: ecode(this._nameOpts.errorCodePrefix, ErrorCode.INVALID_CONDITION)
+      });
+    }
     this._.condition = condition;
     return this;
   }

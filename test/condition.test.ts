@@ -110,7 +110,8 @@ describe('Test Suite: condition compiler', () => {
   test('configurable pathPrefix', () => {
     // with prefix '@', `$.foo` is a literal string and `@.foo` is the path
     expect(compileCondition('@.order.value > 100', '@')).toEqual(['@.order.value', '>', 100]);
-    expect(compileCondition('$.foo == bar', '@')).toEqual(['$.foo', '==', 'bar']);
+    expect(compileCondition('@.bar == $.foo', '@')).toEqual(['@.bar', '==', '$.foo']);
+    helper.expectACError(() => compileCondition('$.foo == bar', '@'));
   });
 
   test('throws on malformed input', () => {

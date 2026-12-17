@@ -241,7 +241,19 @@ function isQuoted(token: string): boolean {
 function splitList(token: string): string[] {
   const inner = token.slice(1, -1).trim();
   if (inner === '') return [];
-  return inner.split(',').map((s) => s.trim());
+  const members: string[] = [];
+  let start = 0;
+  for (let i = 0; i <= inner.length; i++) {
+    // a comma in a quoted member does not end it
+    const isStart = inner.slice(start, i).trim() === '';
+    if (isStart && (inner[i] === '"' || inner[i] === "'")) {
+      i = Math.max(i, inner.indexOf(inner[i], i + 1));
+    } else if (i === inner.length || inner[i] === ',') {
+      members.push(inner.slice(start, i).trim());
+      start = i + 1;
+    }
+  }
+  return members;
 }
 
 /**
@@ -352,6 +364,26 @@ function validateIpMembers(members: unknown[], cx: CompileCx): void {
   });
 }
 
+/**
+ * Validates what the operands are. One of them has to be read from the context: without
+ * any (`env != "dev"` for `$.env != "dev"`) the condition is a constant, and always
+ * holds or never does. And `in` needs a list, or a path to one.
+ */
+function validateOperands(leaf: ConditionLeaf, pathPrefix: string, cx: CompileCx): void {
+  const [lhs, op, rhs] = leaf;
+  const isRead = (value: unknown) => typeof value === 'string' && isPath(value, pathPrefix);
+  if (![lhs, rhs].flat().some(isRead)) {
+    throw compileError(
+      cx,
+      `Invalid condition, nothing in it is read from the context. A path starts with "${pathPrefix}.".`,
+      leaf
+    );
+  }
+  if (op === 'in' && !Array.isArray(rhs) && !isRead(rhs)) {
+    throw compileError(cx, '"in" expects a list, or a path to one.', leaf);
+  }
+}
+
 /** Compiles a single sugar expression string into a canonical leaf (or `{not}`). */
 function compileExpression(
   expr: string,
@@ -380,9 +412,11 @@ function compileExpression(
   }
   // several words without quotes are one literal (`in review`). but not if they go on
   // with another expression: it would be read as a part of that literal.
-  const isPartOfMore = (token: string) =>
-    token === '&&' || token === '||' || /^["'[]/.test(token) || isPath(token, pathPrefix);
-  if (rhsTokens.length > 1 && rhsTokens.some(isPartOfMore)) {
+  const isPartOfMore = (token: string) => /^["'[]/.test(token) || isPath(token, pathPrefix);
+  const isOneOfMany = rhsTokens.length > 1 && rhsTokens.some(isPartOfMore);
+  // (a pattern or a schedule can have any of these characters)
+  const isWord = !/^["'[]/.test(rhsTokens[0]) && op !== 'matches' && op !== 'during';
+  if (isOneOfMany || (isWord && /&&|\|\||[=!]=|[<>]/.test(rhsTokens.join(' ')))) {
     throw compileError(
       cx,
       'Invalid condition expression, expected a single comparison. Use { and | or } to combine them, and quotes for a literal.',
@@ -397,6 +431,7 @@ function compileExpression(
   if (op === 'in' && Array.isArray(rhs) && rhs.some(isIpLike)) validateIpMembers(rhs, cx);
 
   const leaf: ConditionLeaf = [lhs, op, rhs];
+  validateOperands(leaf, pathPrefix, cx);
   return negated ? { not: leaf } : leaf;
 }
 
@@ -422,7 +457,9 @@ function normalizeLeaf(
   if (op === 'in' && Array.isArray(node[2]) && node[2].some(isIpLike))
     validateIpMembers(node[2], cx);
   // normalize an aliased operator (===/!==) into the canonical triple
-  return [copyOf(node[0]), op, copyOf(node[2])] as ConditionLeaf;
+  const leaf = [copyOf(node[0]), op, copyOf(node[2])] as ConditionLeaf;
+  validateOperands(leaf, pathPrefix, cx);
+  return leaf;
 }
 
 /**
@@ -908,7 +945,8 @@ async function evalNodeAsync(
           code: ErrorCode.UNKNOWN_CONDITION_FN
         });
       }
-      const result: unknown = await f(ctx, (o as { args?: unknown }).args);
+      // a copy, so that the function can't change the policy
+      const result: unknown = await f(ctx, copyOf((o as { args?: unknown }).args));
       // a truthy value that is not `true` (a record, a count) could mean either: read as
       // `false`, it would skip a deny, or pass a `not`.
       if (result && result !== true) {

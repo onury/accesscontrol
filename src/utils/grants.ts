@@ -78,7 +78,8 @@ function normalizeGrant(
     });
   }
   const r = raw as Partial<IGrant>;
-  const isDeny = isDenyEffect(r.effect, opts, action);
+  const isDenied = (raw as IAccessInfo).denied === true; // as in an info object
+  const isDeny = isDenyEffect(r.effect, opts, action) || isDenied;
   const attributes = normalizeAttributes(r.attributes, isDeny, opts, action);
   const grant: IGrant = { attributes, possession: 'any' };
 
@@ -158,7 +159,10 @@ function normalizeResourceGrants(
 
 /** Whether a row of a grants list has no value for a column. */
 const isOmitted = (value: unknown): boolean =>
-  value === undefined || value === null || isEmptyArray(value);
+  value === undefined ||
+  value === null ||
+  isEmptyArray(value) ||
+  (typeof value === 'string' && value.trim() === '');
 
 /**
  * Inspects/normalizes a flat grants list into an `IGrants` model. Rule rows are
@@ -201,7 +205,8 @@ function inspectGrantsList(list: IGrantsList, pathPrefix: string, opts: INameOpt
  * it would lose the denies of the extended roles.
  */
 function extendedRoles(value: unknown, opts: INameOptions): string[] {
-  if (!isOmitted(value) && typeof value !== 'string' && !Array.isArray(value)) {
+  if (isOmitted(value)) return [];
+  if (typeof value !== 'string' && !Array.isArray(value)) {
     throw new AccessControlError(
       `Invalid $extend, expected a role or an array of roles.${detail(opts.safeErrors !== false, value)}`,
       { code: ecode(opts.errorCodePrefix, ErrorCode.INVALID_INHERITANCE) }
@@ -307,6 +312,8 @@ export function toGrantsList(grants: IGrants): IGrantsList {
     const roleObj = grants[role];
     const ext = (roleObj as IGrantsItem).$extend;
     if (Array.isArray(ext) && ext.length > 0) list.push({ role, $extend: [...ext] });
+    // a role without any rule has a row of its own, for the ones that extend it
+    else if (Object.keys(roleObj).length === 0) list.push({ role, $extend: [] });
 
     eachKey(roleObj as UnknownObject, (key: string) => {
       if (key === EXTEND_KEY) return;

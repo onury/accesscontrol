@@ -65,6 +65,13 @@ export function toStringArray(value: unknown): string[] {
   return [];
 }
 
+/** Whether the value is an object, but not an instance of any class. */
+function isPlainObject(value: unknown): value is object {
+  if (type(value) !== 'object') return false;
+  const proto = Object.getPrototypeOf(value);
+  return proto === null || proto === Object.prototype;
+}
+
 /**
  * Gets a copy of the given plain value (as in JSON): every array, date and plain
  * object in it is copied, anything else (e.g. an instance of a class) is kept as it
@@ -75,9 +82,7 @@ export function toStringArray(value: unknown): string[] {
 export function copyOf<T>(value: T): T {
   if (Array.isArray(value)) return value.map(copyOf) as T;
   if (value instanceof Date) return new Date(value) as T;
-  if (type(value) !== 'object') return value;
-  const proto = Object.getPrototypeOf(value);
-  if (proto !== null && proto !== Object.prototype) return value;
+  if (!isPlainObject(value)) return value;
   return Object.fromEntries(
     Object.entries(value as object).map(([key, item]) => [key, copyOf(item)])
   ) as T;
@@ -164,6 +169,8 @@ export function subtractArray(arrA: string[], arrB: string[]): string[] {
  */
 export function deepFreeze<T>(o: T): T {
   if (o === null || typeof o !== 'object') return o;
+  // an instance of a class in a condition's `args` is the caller's own
+  if (!Array.isArray(o) && !isPlainObject(o)) return o;
   for (const key of Object.getOwnPropertyNames(o)) {
     deepFreeze((o as Record<string, unknown>)[key]);
   }

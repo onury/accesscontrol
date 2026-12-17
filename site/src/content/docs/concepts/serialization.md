@@ -5,7 +5,10 @@ description: The two grants shapes (object & flat list) with basic and complex J
 
 AccessControl is storage‑agnostic and runs in memory. The grants model is plain
 JSON in two interchangeable shapes, so you can persist it as a JSONB blob or as
-relational rows and rebuild it on boot — the round‑trip is exact.
+relational rows and rebuild it on boot: the result decides every check the same way.
+(One exception: in an object written by hand, two unconditional grants for the same
+action and possession are united. In a list, the last one replaces the others. The
+chain never makes two.)
 
 :::tip[The one‑call way: `snapshot()` ⇄ `restore()`]
 A model is three structures (grants, gates, vocabulary). To avoid persisting and
@@ -91,6 +94,7 @@ grant via a `/`‑qualified name.
 
 ```json
 {
+  "user": {},
   "author": {
     "$extend": ["user"],
     "post": {

@@ -19,8 +19,9 @@ ac.grant('admin')
 ```
 
 Return `true` or `false`. A value that counts as false (`undefined`, `null`, `0`) is
-read as `false`, so a function that forgets to return never grants; on a `deny`, it
-never denies. Anything else (a record, a count) rejects the check with
+read as `false`. So a function that forgets to return never grants; but on a `deny` it
+never denies, and under `not` it always passes. Return a boolean in every branch of
+a function you use in either. Anything else (a record, a count) rejects the check with
 `err.code === 'INVALID_CONDITION'`, since it isn't clear what it means.
 
 ## Resolving on the Async Path

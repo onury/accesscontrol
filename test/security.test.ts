@@ -1027,7 +1027,7 @@ describe('Adversarial: what a policy is made of can not be changed or lost on th
   });
 
   test('a grants list row with an empty `$extend` is the rule it says', () => {
-    for (const $extend of [undefined, null, []]) {
+    for (const $extend of [undefined, null, [], '', ' ']) {
       const ac = list([row, { ...row, effect: 'deny', $extend }])();
       expect(ac.can('u').readAny('p').granted).toBe(false);
     }
@@ -1035,7 +1035,17 @@ describe('Adversarial: what a policy is made of can not be changed or lost on th
     const empty = { resource: null, action: null, attributes: null, condition: null };
     const ac = list([row, { role: 'v', $extend: ['u'], ...empty }])();
     expect(ac.can('v').readAny('p').granted).toBe(true);
-    expect(list([row, { role: 'w', $extend: [] }])().getGrants().w).toEqual({});
+    const blank = { resource: '', action: '', attributes: '', possession: '' };
+    const fromCsv = list([row, { role: 'v', $extend: 'u', ...blank }])();
+    expect(fromCsv.can('v').readAny('p').granted).toBe(true);
+    for (const $extend of [[], '']) {
+      expect(list([row, { role: 'w', $extend }])().getGrants().w).toEqual({});
+      expect(list({ w: { $extend } })().getGrants()).toEqual({ w: {} });
+    }
+    // a role without rules is in the list too, so the ones that extend it can be loaded
+    const bare = new AccessControl();
+    bare.grant('base').grant('v').extend('base');
+    expect(list(bare.getGrantsList())().getGrants()).toEqual(bare.getGrants());
     // one that is both is refused
     for (const part of [{}, { resource: null }, { action: null }]) {
       const e = grab(list([row, { ...row, ...part, effect: 'deny', $extend: 'u' }]));
@@ -1101,7 +1111,58 @@ describe('Adversarial: what a policy is made of can not be changed or lost on th
     expect(ac.grant(deny).denied).toBe(true);
     ac.grant(deny).readAny('p');
     expect(ac.can('u').readAny('p').granted).toBe(false);
+    // so is `denied`, in every form
+    const denied = { ...row, denied: true } as any;
+    for (const same of [
+      list([row, denied])(),
+      list({ u: { p: { read: [{}, { denied: true }] } } })()
+    ]) {
+      expect(same.can('u').readAny('p').granted).toBe(false);
+    }
+    const chained = list([row])();
+    chained.grant(denied);
+    expect(chained.can('u').readAny('p').granted).toBe(false);
     expect(grab(() => ac.grant({ role: 'u', effect: 'DENY' } as any)).code).toBe('INVALID_GRANT');
+  });
+
+  test('the condition of a deny by an info object is for that deny only', () => {
+    const ac = new AccessControl();
+    ac.grant('u').readAny('p').deleteAny('p');
+    ac.deny({ ...row, condition: '$.x == 1' } as any).deleteAny('p');
+    expect(ac.can('u').readAny('p').granted).toBe(true);
+    expect(ac.can('u', { x: 1 }).readAny('p').granted).toBe(false);
+    expect(ac.can('u').deleteAny('p').granted).toBe(false);
+    // a grant keeps it, which allows less
+    ac.grant({ ...row, role: 'v', condition: '$.x == 1' } as any).deleteAny('p');
+    expect(ac.can('v').deleteAny('p').granted).toBe(false);
+  });
+
+  test('no listener hears of a restore() that fails, or of one that is not done yet', () => {
+    const from = list([row])();
+    from.setup({ roles: ['u'] });
+    from.require('$.mfa == true');
+    const good = from.snapshot();
+    const ac = new AccessControl();
+    const mirror = new AccessControl();
+    const heard: string[] = [];
+    ac.on('change', (e: any) => {
+      heard.push(e.type);
+      mirror.restore(ac.snapshot());
+      if (e.type !== 'lock') expect(mirror.can('u').readAny('p').granted).toBe(false);
+    });
+    const bad = { ...good, requirements: { ...good.requirements, resources: { p: ['x'] } } };
+    grab(() => ac.restore(bad));
+    expect(heard).toEqual([]);
+    ac.restore(good);
+    expect(heard).toEqual(['reset', 'set_grants', 'setup', 'require']);
+    expect(mirror.snapshot()).toEqual(good);
+    ac.lock();
+    expect(grab(() => ac.restore(good)).code).toBe('LOCKED');
+    // with its own engine options
+    const at = new AccessControl({}, { engine: { pathPrefix: '@', errorCodePrefix: 'X_' } });
+    at.grant('u').where('@.a == 1').readAny('p');
+    expect(at.restore(at.snapshot()).can('u', { a: 1 }).readAny('p').granted).toBe(true);
+    expect(grab(() => at.restore(good)).code).toBe('X_INVALID_CONDITION');
   });
 
   test('restore() is all or nothing: one that fails leaves the gates as they were', () => {
@@ -1131,6 +1192,12 @@ describe('Adversarial: what a policy is made of can not be changed or lost on th
       '$.role != "guest" && $.active == true',
       '$.role != guest && active',
       '$.role != guest || active',
+      '$.role != guest&&$.active == true',
+      '$.role != guest&&active',
+      '$.n != 1&&$.b==2',
+      '$.role != guest||$.x != 1',
+      '$.role != guest and active == true',
+      '$.role != guest or age >= 18',
       '$.role == admin || $.role == editor',
       '$.role != $.a $.b',
       '$.role != "a" "b"',
@@ -1145,9 +1212,89 @@ describe('Adversarial: what a policy is made of can not be changed or lost on th
     }
     const ac = new AccessControl();
     ac.grant('u').where('$.status == in review').readAny('p'); // words, as before
+    const regex = new AccessControl({}, { engine: { allowRegex: true } });
+    regex.grant('u').where('$.x matches ^(a||b)<=$').readAny('p');
+    expect(regex.can('u', { x: 'a<=' }).readAny('p').granted).toBe(true);
     ac.grant('v').where('$.status == "a && b"').during('T0000:2400 E1:7').readAny('p');
     expect(ac.can('u', { status: 'in review' }).readAny('p').granted).toBe(true);
     expect(ac.can('v', { status: 'a && b' }).readAny('p').granted).toBe(true);
+  });
+
+  test('a condition that reads nothing from the context is refused: it would be a constant', () => {
+    for (const condition of [
+      'env != "dev"',
+      'user.status == suspended',
+      'role in [a, b]',
+      ['role', '!=', 'guest'],
+      ['a', 'in', ['a', 'b']],
+      { not: ['env', '==', 'dev'] },
+      { and: ['$.x == 1', 'env != dev'] }
+    ] as any[]) {
+      const ac = new AccessControl();
+      const e = grab(() => ac.require(condition));
+      expect(e.code).toBe('INVALID_CONDITION');
+      expect(e.message).toContain('A path starts with "$."');
+      expect(grab(() => ac.deny('u').where(condition).readAny('p')).code).toBe('INVALID_CONDITION');
+    }
+    // either side will do, and a path in a list
+    const ac = new AccessControl();
+    ac.require('admin in $.roles').require(['x', 'in', ['$.a', '$.b']]);
+    ac.grant('u').readAny('p');
+    expect(ac.can('u', { a: 'x', b: 'y' }).readAny('p').granted).toBe(false);
+  });
+
+  test('`in` is for a list: anything else never holds, so it is refused', () => {
+    for (const condition of ['$.role in guest', ['$.role', 'in', 'guest'], ['$.role', 'in', 1]]) {
+      const e = grab(() =>
+        new AccessControl()
+          .deny('u')
+          .where(condition as any)
+          .readAny('p')
+      );
+      expect(e.message).toBe('"in" expects a list, or a path to one.');
+    }
+    const ac = new AccessControl();
+    ac.grant('u').where('$.x in ["a,b", c, \'d,"e\', f\'s]').readAny('p');
+    expect((ac.getGrants().u as any).p.read[0].condition).toEqual([
+      '$.x',
+      'in',
+      ['a,b', 'c', 'd,"e', "f's"]
+    ]);
+  });
+
+  test('where() refuses a missing condition, so a typo does not make a rule unconditional', () => {
+    for (const condition of [undefined, null] as any[]) {
+      const e = grab(() => new AccessControl().grant('u').where(condition));
+      expect(e.code).toBe('INVALID_CONDITION');
+    }
+  });
+
+  test('a condition function gets a copy of its args, and lock() leaves an instance alone', async () => {
+    const ac = new AccessControl();
+    ac.defineCondition('banned', async (ctx: any, args: any) => {
+      const is = args.list.includes(ctx.s);
+      args.list.length = 0;
+      return is;
+    });
+    ac.grant('u')
+      .readAny('p')
+      .deny('u')
+      .where({ fn: 'banned', args: { list: ['x'] } })
+      .readAny('p');
+    for (let i = 0; i < 2; i++) {
+      expect(await ac.can('u', { s: 'x' }).readAny('p').grantedAsync).toBe(false);
+    }
+    class Service {
+      self = this;
+      bytes = Buffer.from('a');
+    }
+    const args = new Service();
+    const other = new AccessControl();
+    other.grant('u').readAny('p');
+    other.require({ fn: 'f', args });
+    other.lock();
+    expect(other.isLocked).toBe(true);
+    expect(Object.isFrozen(args)).toBe(false);
   });
 
   test('a condition object says one thing: a second combinator is refused, not dropped', () => {
@@ -1178,6 +1325,12 @@ describe('Adversarial: what a policy is made of can not be changed or lost on th
       expect(e.message).toBe('Invalid policy.owner, expected a function.');
       expect(e.code).toBe('INVALID_GRANT');
     }
+    for (const ownerField of ['', ' ', 1] as any[]) {
+      const e = grab(() => new AccessControl({}, { policy: { ownerField } }));
+      expect(e.message).toBe('Invalid policy.ownerField, expected a non-empty string.');
+      expect(e.code).toBe('INVALID_GRANT');
+    }
+    expect(new AccessControl({}, { policy: { ownerField: undefined } }).getRoles()).toEqual([]);
     expect(new AccessControl({}, { policy: { owner: undefined } }).getRoles()).toEqual([]);
     expect(new AccessControl({}, { policy: { owner: null as any } }).getRoles()).toEqual([]);
   });

@@ -2,6 +2,7 @@ import { Access, AccessControlError, Emitter, Permission, Query } from './core/i
 import { type AccessControlEvent, Charset, ErrorCode } from './enums/index.js';
 import type {
   AccessControlEventName,
+  ChangeEvent,
   ChangeType,
   ConditionFunction,
   ConditionJSON,
@@ -264,7 +265,13 @@ export class AccessControl {
     };
     this._context = options.context ? { ...options.context } : {};
     // e.g. `owner: 'ownerId'`, meant as `ownerField`, would turn ownership off
-    if (p.owner !== undefined && p.owner !== null && typeof p.owner !== 'function') {
+    const isGiven = (value: unknown) => value !== undefined && value !== null;
+    if (isGiven(p.ownerField) && !isFilledStringArray([p.ownerField])) {
+      throw new AccessControlError('Invalid policy.ownerField, expected a non-empty string.', {
+        code: ecode(this._policy.errorCodePrefix, ErrorCode.INVALID_GRANT)
+      });
+    }
+    if (isGiven(p.owner) && typeof p.owner !== 'function') {
       throw new AccessControlError('Invalid policy.owner, expected a function.', {
         code: ecode(this._policy.errorCodePrefix, ErrorCode.INVALID_GRANT)
       });
@@ -694,23 +701,32 @@ export class AccessControl {
    * const ac = new AccessControl().restore(await db.loadPolicy());
    */
   restore(snapshot: ISnapshot): AccessControl {
-    const { _grants, _groups, _categories, _vocabActions, _requirements } = this;
-    this.reset(); // clears grants, vocabulary and gates (throws if locked)
-    try {
-      this.setGrants(snapshot.grants);
-      this.setup(snapshot.vocabulary);
-      const req = snapshot.requirements;
-      for (const c of req.global) this.require(c);
-      for (const cat of Object.keys(req.categories)) {
-        for (const c of req.categories[cat]) this.category(cat).require(c);
-      }
-      for (const res of Object.keys(req.resources)) {
-        for (const c of req.resources[res]) this.resource(res).require(c);
-      }
-    } catch (error) {
-      Object.assign(this, { _grants, _groups, _categories, _vocabActions, _requirements });
-      throw error;
+    if (this.isLocked)
+      throw new AccessControlError(ERR_LOCK, {
+        code: ecode(this._policy.errorCodePrefix, ErrorCode.LOCKED)
+      });
+    // built aside first: nothing changes here, and no listener hears of it, unless all of
+    // it is valid.
+    const next = new AccessControl();
+    Object.assign(next, { _policy: this._policy });
+    const changes: ChangeEvent[] = [];
+    next.on('change', (event) => {
+      changes.push(event as ChangeEvent);
+    });
+    next.reset();
+    next.setGrants(snapshot.grants);
+    next.setup(snapshot.vocabulary);
+    const req = snapshot.requirements;
+    for (const c of req.global) next.require(c);
+    for (const cat of Object.keys(req.categories)) {
+      for (const c of req.categories[cat]) next.category(cat).require(c);
     }
+    for (const res of Object.keys(req.resources)) {
+      for (const c of req.resources[res]) next.resource(res).require(c);
+    }
+    const { _grants, _groups, _categories, _vocabActions, _requirements } = next;
+    Object.assign(this, { _grants, _groups, _categories, _vocabActions, _requirements });
+    for (const { type, detail } of changes) this._emitChange(type, detail);
     return this;
   }
 
