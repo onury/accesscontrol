@@ -74,6 +74,19 @@ fields*. A grant of `['!password']` is still `granted: true` (it allows all but
 one field); a grant of `[]` is `granted: false`.
 :::
 
+:::caution[Deny a nested field in every shape the data can have]
+An array of records is filtered one by one, but below that an attribute has to fit the
+data. `!contacts.phone` is for one object at `contacts`; if that is an array, it matches
+nothing and the phone numbers stay in. A request body can have either shape, so deny
+both:
+
+```js
+ac.deny('user').updateAny('account', ['contacts.phone', 'contacts[*].phone']);
+```
+
+An allow-list has no such gap: what it doesn't name is left out, whatever its shape.
+:::
+
 ## Categories
 
 Related resources can share a **category** with `/` (e.g. `media/photo`,
