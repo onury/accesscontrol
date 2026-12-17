@@ -26,7 +26,7 @@ import {
   evaluateConditionAsync
 } from './condition.js';
 import { EXTEND_KEY, GROUP_SEPARATOR } from './constants.js';
-import { copyOf, detail, eachKey, ecode, toStringArray, type } from './generic.js';
+import { detail, eachKey, ecode, isEmptyArray, toStringArray, type } from './generic.js';
 import { extendRole, getRoleHierarchyOf } from './roles.js';
 import {
   type INameOptions,
@@ -96,8 +96,11 @@ function normalizeGrant(
   if (isDeny) grant.effect = 'deny';
 
   if (r.condition !== undefined && r.condition !== null) {
-    grant.condition = copyOf(
-      compileCondition(r.condition, pathPrefix, opts.errorCodePrefix, opts.safeErrors !== false)
+    grant.condition = compileCondition(
+      r.condition,
+      pathPrefix,
+      opts.errorCodePrefix,
+      opts.safeErrors !== false
     );
   }
 
@@ -153,29 +156,58 @@ function normalizeResourceGrants(
   return out;
 }
 
+/** Whether a row of a grants list has no value for a column. */
+const isOmitted = (value: unknown): boolean =>
+  value === undefined || value === null || isEmptyArray(value);
+
 /**
  * Inspects/normalizes a flat grants list into an `IGrants` model. Rule rows are
  * committed first; inheritance rows (`{ role, $extend }`) second — so an extended
  * role can be defined anywhere in the list (the fix).
+ *
+ * A row is either of them. It can have the keys of the other kind, as a row of a
+ * table does, but empty.
  */
 function inspectGrantsList(list: IGrantsList, pathPrefix: string, opts: INameOptions): IGrants {
   const grants: IGrants = {};
-  list.forEach((item: IGrantsListItem) => {
-    if (item && item.$extend === undefined) commitToGrants(grants, item, pathPrefix, opts);
-  });
-  list.forEach((item: IGrantsListItem) => {
-    if (item && item.$extend !== undefined) {
-      const role = normalizeName(item.role, true, opts);
-      if (!Object.hasOwn(grants, role)) grants[role] = {};
-      extendRole(
-        grants,
-        role,
-        toStringArray(item.$extend).map((r: string) => normalizeName(r, true, opts)),
-        opts
+  const rows = list.filter(Boolean);
+  const isRule = (item: IGrantsListItem) =>
+    !isOmitted(item.resource) ||
+    !isOmitted(item.action) ||
+    item.$extend === undefined ||
+    item.$extend === null;
+
+  rows.filter(isRule).forEach((item) => {
+    if (!isOmitted(item.$extend)) {
+      throw new AccessControlError(
+        'Invalid grants list. A row is either a rule or has "$extend", not both.',
+        { code: ecode(opts.errorCodePrefix, ErrorCode.INVALID_GRANT) }
       );
     }
+    commitToGrants(grants, item, pathPrefix, opts);
+  });
+  rows.forEach((item) => {
+    if (isRule(item)) return;
+    const role = normalizeName(item.role, true, opts);
+    if (!Object.hasOwn(grants, role)) grants[role] = {};
+    extendRole(grants, role, extendedRoles(item.$extend, opts), opts);
   });
   return grants;
+}
+
+/**
+ * Normalizes the value of `$extend`.
+ * @throws {AccessControlError} - If it's neither a string nor an array: read as none,
+ * it would lose the denies of the extended roles.
+ */
+function extendedRoles(value: unknown, opts: INameOptions): string[] {
+  if (!isOmitted(value) && typeof value !== 'string' && !Array.isArray(value)) {
+    throw new AccessControlError(
+      `Invalid $extend, expected a role or an array of roles.${detail(opts.safeErrors !== false, value)}`,
+      { code: ecode(opts.errorCodePrefix, ErrorCode.INVALID_INHERITANCE) }
+    );
+  }
+  return toStringArray(value).map((r: string) => normalizeName(r, true, opts));
 }
 
 /**
@@ -214,9 +246,7 @@ export function getInspectedGrants(
 
     eachKey(roleObj as UnknownObject, (key: string) => {
       if (key === EXTEND_KEY) {
-        const ext = toStringArray((roleObj as IGrantsItem).$extend).map((r: string) =>
-          normalizeName(r, true, opts)
-        );
+        const ext = extendedRoles((roleObj as IGrantsItem).$extend, opts);
         if (ext.length > 0) pendingExtends.push({ role, ext });
       } else {
         const resource = normalizeName(key, true, opts);
@@ -329,16 +359,9 @@ export function commitToGrants(
   // Compile to canonical JSON up front so dedup (condKey) and storage compare
   // equivalent conditions consistently.
   const condition =
-    ai.condition === undefined
+    ai.condition === undefined || ai.condition === null
       ? undefined
-      : copyOf(
-          compileCondition(
-            ai.condition,
-            pathPrefix,
-            opts.errorCodePrefix,
-            opts.safeErrors !== false
-          )
-        );
+      : compileCondition(ai.condition, pathPrefix, opts.errorCodePrefix, opts.safeErrors !== false);
 
   (ai.role as string[]).forEach((role: string) => {
     if (!Object.hasOwn(grants, role)) grants[role] = {};
@@ -659,8 +682,10 @@ function applyRule(
     // with the checks off, a missing owner is let through; not a resolver's non-answer
     const isLenient = options?.strictChecks === false && typeof options.owner !== 'function';
     const unverified = owned === undefined && !isLenient;
-    if (owned === false || unverified) flags.ownFail = true;
-    if (owned === false || (unverified && rule.effect !== 'deny')) return;
+    const isDeny = rule.effect === 'deny';
+    // a deny for someone else's record is no reason for a denial
+    if (unverified || (owned === false && !isDeny)) flags.ownFail = true;
+    if (owned === false || (unverified && !isDeny)) return;
   }
   if (rule.effect === 'deny') {
     (isOwn ? acc.denyOwn : acc.denyAny).push(rule.attributes);

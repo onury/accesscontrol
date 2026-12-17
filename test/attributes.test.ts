@@ -119,6 +119,28 @@ describe('Test Suite: attribute sets', () => {
     expect(subtractAttributes(['*'], [['*', '!a'], ['a.b']])).toEqual(['a', '!a.b']);
   });
 
+  test('with too many exceptions to combine, the result holds less, and a check stays fast', () => {
+    const many = (n: number, glob: (i: number) => string) => [
+      '*',
+      ...Array.from({ length: n }, (_, i) => `!${glob(i)}`)
+    ];
+    const rules = (n: number) => [
+      many(n, (i) => `a${i}`),
+      many(n, (i) => `*.b${i}`),
+      many(n, (i) => `*.*.c${i}`)
+    ];
+    expect(subtractAttributes(['*'], rules(6))).toHaveLength(6 ** 3);
+    expect(subtractAttributes(['*'], rules(6))).toContain('a1.b2.c3');
+    const start = performance.now();
+    expect(subtractAttributes(['*'], rules(40))).toEqual([]);
+    // rules that have nothing in common are taken at once, however many
+    const groups = Array.from({ length: 200 }, (_, i) => [`g${i}.*`, `!g${i}.ok`]);
+    const left = subtractAttributes(['*'], groups);
+    expect(left).toHaveLength(401);
+    expect(left).toEqual(expect.arrayContaining(['*', '!g7', 'g7.ok']));
+    expect(performance.now() - start).toBeLessThan(1500);
+  });
+
   test('a deny that contradicts itself denies', () => {
     expect(subtractAttributes(['*'], [['a', '!a']])).toEqual(['*', '!a']);
     expect(subtractAttributes(['*'], [['a', '!a.*']])).toEqual(['*', '!a']);

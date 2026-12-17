@@ -52,7 +52,10 @@ Use a custom resolver for anything more involved (it wins over `ownerField`):
 
 ```js
 new AccessControl({}, { policy: {
-  owner: ({ user, order }) => user?.id != null && user.id === order?.creatorId
+  owner: ({ user, order }) => {
+    if (user?.id == null || order?.creatorId == null) return undefined; // can't tell
+    return user.id === order.creatorId;
+  }
 } });
 ```
 

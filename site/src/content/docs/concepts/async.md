@@ -18,6 +18,11 @@ ac.grant('admin')
   .readAny('server');
 ```
 
+Return `true` or `false`. A value that counts as false (`undefined`, `null`, `0`) is
+read as `false`, so a function that forgets to return never grants; on a `deny`, it
+never denies. Anything else (a record, a count) rejects the check with
+`err.code === 'INVALID_CONDITION'`, since it isn't clear what it means.
+
 ## Resolving on the Async Path
 
 A check that touches a custom function must use the **async** accessors:

@@ -24,5 +24,6 @@ export function lockAC(ac: AccessControl) {
     throw new AccessControlError(`Could not lock grants: ${typeof _ac._grants}`, { code });
   }
 
+  deepFreeze(_ac._requirements);
   _ac._isLocked = locked;
 }

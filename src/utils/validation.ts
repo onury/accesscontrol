@@ -187,11 +187,21 @@ export function normalizeActionPossession(
   const action = normalizeName(s[0], false, opts);
   info.action = action as Action;
 
-  const poss = (info as IAccessInfo).possession ?? s[1];
-  if (poss !== undefined && poss !== null && String(poss).trim() !== '') {
-    const p = String(poss).trim();
+  // it can be in the action, be a property of its own, or both if they agree. a blank
+  // property (e.g. an empty column) is an omitted one.
+  const [inAction, own] = [s[1], (info as IAccessInfo).possession ?? ''].map((value) =>
+    String(value ?? '').trim()
+  );
+  if (inAction && own && inAction !== own) {
+    throw new AccessControlError(
+      `Invalid action possession, given twice.${detail(safe, info.action)}`,
+      { code: ecode(opts.errorCodePrefix, ErrorCode.INVALID_ACTION) }
+    );
+  }
+  const p = own || inAction;
+  if (p) {
     if (possessions.indexOf(p) < 0) {
-      throw new AccessControlError(`Invalid action possession.${detail(safe, poss)}`, {
+      throw new AccessControlError(`Invalid action possession.${detail(safe, p)}`, {
         code: ecode(opts.errorCodePrefix, ErrorCode.INVALID_ACTION)
       });
     }

@@ -76,15 +76,15 @@ export const grantsObject: IGrants = {
 
 // ----------------------------------------------------------------------------
 // §B) grantsList — the FLAT, DB-friendly form (1 row <-> 1 ac_grants row).
-//    Inheritance travels as `extend` rows (the §3 fix).
+//    Inheritance travels as `$extend` rows (the §3 fix).
 //    This is the EXACT equivalent of grantsObject above (1:1, full set).
 // ----------------------------------------------------------------------------
 export const grantsList: IGrantsList = [
   // --- inheritance ($extend) -> ac_role_inheritance ---
-  { role: 'author',    extend: ['user'] },
-  { role: 'moderator', extend: ['author'] },
-  { role: 'editor',    extend: ['author'] },
-  { role: 'admin',     extend: ['editor'] },
+  { role: 'author',    $extend: ['user'] },
+  { role: 'moderator', $extend: ['author'] },
+  { role: 'editor',    $extend: ['author'] },
+  { role: 'admin',     $extend: ['editor'] },
 
   // --- user ---
   { role: 'user', resource: 'post',    action: 'read',   possession: 'any', attributes: ['*', '!authorId'] },

@@ -34,7 +34,7 @@ lookups against the context), provide `policy.owner(ctx)`. It **wins** over
 const ac = new AccessControl({}, {
   policy: {
     owner: ({ user, doc }) => {
-      if (user?.id == null || !doc) return undefined; // can't tell
+      if (user?.id == null || doc?.authorId == null) return undefined; // can't tell
       return doc.authorId === user.id || Boolean(doc.editors?.includes(user.id));
     }
   }

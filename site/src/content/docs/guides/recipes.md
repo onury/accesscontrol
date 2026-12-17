@@ -29,7 +29,10 @@ For anything more involved than a field match, use a custom resolver or a
 
 ```js
 new AccessControl({}, { policy: {
-  owner: ({ user, article }) => user?.id != null && user.id === article?.authorId
+  owner: ({ user, article }) => {
+    if (user?.id == null || article?.authorId == null) return undefined; // can't tell
+    return user.id === article.authorId;
+  }
 } });
 ac.grant('author').where('$.article.status != "locked"').updateOwn('article', ['*']);
 ```

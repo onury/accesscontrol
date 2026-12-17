@@ -263,6 +263,12 @@ export class AccessControl {
       errorCodePrefix: e.errorCodePrefix ?? ''
     };
     this._context = options.context ? { ...options.context } : {};
+    // e.g. `owner: 'ownerId'`, meant as `ownerField`, would turn ownership off
+    if (p.owner !== undefined && p.owner !== null && typeof p.owner !== 'function') {
+      throw new AccessControlError('Invalid policy.owner, expected a function.', {
+        code: ecode(this._policy.errorCodePrefix, ErrorCode.INVALID_GRANT)
+      });
+    }
     this.setGrants(grants);
   }
 
@@ -675,7 +681,8 @@ export class AccessControl {
    * `require()`), so the instance ends up **exactly equal** to the snapshot and a
    * restored model is checked just like hand-written setup (reserved/gadget names
    * rejected, charset enforced, conditions recompiled). It is not a raw
-   * `Object.assign` of internal state.
+   * `Object.assign` of internal state. If any of it fails, the instance is left as
+   * it was, gates included.
    *
    * @param snapshot - A snapshot from {@link AccessControl#snapshot}.
    * @returns - `AccessControl` instance for chaining.
@@ -687,16 +694,22 @@ export class AccessControl {
    * const ac = new AccessControl().restore(await db.loadPolicy());
    */
   restore(snapshot: ISnapshot): AccessControl {
+    const { _grants, _groups, _categories, _vocabActions, _requirements } = this;
     this.reset(); // clears grants, vocabulary and gates (throws if locked)
-    this.setGrants(snapshot.grants);
-    this.setup(snapshot.vocabulary);
-    const req = snapshot.requirements;
-    for (const c of req.global) this.require(c);
-    for (const cat of Object.keys(req.categories)) {
-      for (const c of req.categories[cat]) this.category(cat).require(c);
-    }
-    for (const res of Object.keys(req.resources)) {
-      for (const c of req.resources[res]) this.resource(res).require(c);
+    try {
+      this.setGrants(snapshot.grants);
+      this.setup(snapshot.vocabulary);
+      const req = snapshot.requirements;
+      for (const c of req.global) this.require(c);
+      for (const cat of Object.keys(req.categories)) {
+        for (const c of req.categories[cat]) this.category(cat).require(c);
+      }
+      for (const res of Object.keys(req.resources)) {
+        for (const c of req.resources[res]) this.resource(res).require(c);
+      }
+    } catch (error) {
+      Object.assign(this, { _grants, _groups, _categories, _vocabActions, _requirements });
+      throw error;
     }
     return this;
   }

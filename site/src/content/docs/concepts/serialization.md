@@ -39,7 +39,9 @@ want relational rows or finer control.
 `grants[role][resource][action]` is an **array** of rules
 (`{ attributes, possession?, condition?, effect? }`). Possession omitted ⇒
 `any`; effect omitted ⇒ `grant`. Anything else than `grant` or `deny` (`'DENY'`)
-throws, and so do two keys for the same name (`'read'` and `'read '`).
+throws, and so do two keys for the same name (`'read'` and `'read '`). In the list
+form, a row is either a rule or has `$extend`; the columns of the other kind can be
+there, but empty.
 
 ```json
 {

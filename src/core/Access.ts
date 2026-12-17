@@ -4,10 +4,12 @@ import type { AccessControl } from '../index.js';
 import type { ConditionJSON, ConditionLeaf, IAccessInfo, IGrants } from '../types/index.js';
 import {
   commitToGrants,
+  copyOf,
   ecode,
   extendRole,
   hasValidNames,
   type INameOptions,
+  isDenyEffect,
   isInfoFulfilled,
   lockAC,
   normalizeActionPossession,
@@ -79,12 +81,13 @@ export class Access {
       // if an IAccessInfo instance is passed and it has 'action' defined, we
       // should directly commit it to grants.
       // it's a copy: the object is the caller's, who may use it again.
-      this._ = { ...(roleOrInfo as IAccessInfo), denied };
+      const info = roleOrInfo as IAccessInfo & { effect?: unknown };
+      this._ = copyOf({ ...info, denied: denied || isDenyEffect(info.effect, this._nameOpts) });
       if (isInfoFulfilled(this._)) {
         commitToGrants(this._grants, this._, this._pathPrefix, this._nameOpts);
         (this._ac as any)._emitChange(this._.denied ? 'deny' : 'grant', {
-          role: this._.role,
-          resource: this._.resource,
+          role: copyOf(this._.role),
+          resource: copyOf(this._.resource),
           action: this._.action
         });
         // the list belonged to the action just committed; a chained one
@@ -126,7 +129,7 @@ export class Access {
     // create/commit the roles to grants with an empty object.
     preCreateRoles(this._grants, value, this._nameOpts);
 
-    this._.role = value;
+    this._.role = copyOf(value);
     return this;
   }
 
@@ -138,7 +141,7 @@ export class Access {
   resource(value: string | string[]): Access {
     // this will throw if any item fails (qualified category/resource allowed)
     hasValidNames(value, true, true, this._nameOpts);
-    this._.resource = value;
+    this._.resource = copyOf(value);
     return this;
   }
 
@@ -150,7 +153,7 @@ export class Access {
    * @returns - Self instance of `Access`.
    */
   attributes(value: string | string[]): Access {
-    this._.attributes = value;
+    this._.attributes = copyOf(value);
     return this;
   }
 
@@ -214,7 +217,7 @@ export class Access {
    */
   extend(roles: string | string[]): Access {
     extendRole(this._grants, this._.role as string, roles, this._nameOpts);
-    (this._ac as any)._emitChange('extend', { role: this._.role, $extend: roles });
+    (this._ac as any)._emitChange('extend', copyOf({ role: this._.role, $extend: roles }));
     return this;
   }
 
@@ -517,7 +520,7 @@ export class Access {
   ): Access {
     this._.action = action;
     this._.possession = possession;
-    if (resource) this._.resource = resource;
+    if (resource) this._.resource = copyOf(resource);
 
     // an argument wins, then a list set by `.attributes()` in the chain;
     // omitted ⇒ all attributes. For a grant this allows all; for a deny this
@@ -541,8 +544,8 @@ export class Access {
 
     // announce the policy edit (grant/deny) before resetting per-action state.
     (this._ac as any)._emitChange(this._.denied ? 'deny' : 'grant', {
-      role: this._.role,
-      resource: this._.resource,
+      role: copyOf(this._.role),
+      resource: copyOf(this._.resource),
       action: this._.action,
       possession: this._.possession,
       attributes: this._.attributes

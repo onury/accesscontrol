@@ -121,10 +121,10 @@ Attributes use [glob notation][glob] with negation and nested paths. `filter()`
 returns a copy with only the allowed fields.
 
 ```js
-ac.grant('user').readOwn('account', ['*', '!password', 'profile.*']);
+ac.grant('user').readOwn('account', ['*', '!password']);
 
 const perm = ac.can('user').readOwn('account');
-perm.attributes;            // ['*', '!password', 'profile.*']
+perm.attributes;            // ['*', '!password']
 perm.filter(accountRecord); // record without `password`
 ```
 

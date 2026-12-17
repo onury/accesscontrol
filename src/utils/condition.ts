@@ -10,7 +10,7 @@ import type {
   ConditionLeaf,
   UnknownObject
 } from '../types/index.js';
-import { detail, ecode, type } from './generic.js';
+import { copyOf, detail, ecode, type } from './generic.js';
 
 /**
  * Re-stamps an error's `code` with the engine's `errorCodePrefix`. Used at the
@@ -378,6 +378,17 @@ function compileExpression(
   if (rhsTokens.length === 0) {
     throw compileError(cx, 'Missing right-hand operand in condition.', expr);
   }
+  // several words without quotes are one literal (`in review`). but not if they go on
+  // with another expression: it would be read as a part of that literal.
+  const isPartOfMore = (token: string) =>
+    token === '&&' || token === '||' || /^["'[]/.test(token) || isPath(token, pathPrefix);
+  if (rhsTokens.length > 1 && rhsTokens.some(isPartOfMore)) {
+    throw compileError(
+      cx,
+      'Invalid condition expression, expected a single comparison. Use { and | or } to combine them, and quotes for a literal.',
+      expr
+    );
+  }
   const rhs = parseOperand(rhsTokens.join(' '), pathPrefix, cx);
 
   if (op === 'between') validateBetween(rhs, cx);
@@ -411,14 +422,14 @@ function normalizeLeaf(
   if (op === 'in' && Array.isArray(node[2]) && node[2].some(isIpLike))
     validateIpMembers(node[2], cx);
   // normalize an aliased operator (===/!==) into the canonical triple
-  return (op === rawOp ? node : [node[0], op, node[2]]) as ConditionLeaf;
+  return [copyOf(node[0]), op, copyOf(node[2])] as ConditionLeaf;
 }
 
 /**
  * Compiles a condition (string sugar and/or partial JSON) into the canonical
  * JSON form. Idempotent: canonical input passes through validated. Custom-fn
- * references (`{ fn, args }`) are returned unchanged (evaluated in a later
- * async phase).
+ * references (`{ fn, args }`) pass through (evaluated in a later async phase).
+ * The result is a copy: nothing in it is shared with the input.
  *
  * @param input - The author-supplied condition.
  * @param pathPrefix - The notation path sentinel (default `'$'`).
@@ -455,7 +466,13 @@ export function compileCondition(
   if (Array.isArray(input)) return normalizeLeaf(input, pathPrefix, errorCodePrefix, safeErrors);
   if (type(input) === 'object') {
     const node = input as Record<string, unknown>;
-    if ('fn' in node) return node as ConditionJSON; // custom fn — passthrough
+    if (['and', 'or', 'not', 'fn'].filter((key) => key in node).length > 1) {
+      throw new AccessControlError(
+        'Invalid condition, expected only one of "and", "or", "not" and "fn" in an object.',
+        { code: ic }
+      );
+    }
+    if ('fn' in node) return copyOf(node) as ConditionJSON; // custom fn — passthrough
     if ('and' in node) {
       if (!Array.isArray(node.and))
         throw new AccessControlError('"and" expects an array.', { code: ic });

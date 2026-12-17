@@ -130,9 +130,11 @@ export class Query {
    * ac.can('author', { user, article }).action('publish:own', 'article').granted;
    */
   action(actionSpec: string, resource?: string): Permission {
-    const [action, poss] = String(actionSpec).split(':');
-    const possession = (poss ?? Possession.ANY) as Possession;
-    return this._getPermission(action as Action, possession, resource);
+    const [action, ...poss] = String(actionSpec).split(':');
+    // `read:` and `read:own:x` are left for the permission to refuse, so that `tryCan()`
+    // denies them.
+    const possession = poss.length > 0 ? poss.join(':') || ':' : Possession.ANY;
+    return this._getPermission(action as Action, possession as Possession, resource);
   }
 
   /**

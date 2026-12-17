@@ -66,15 +66,18 @@ export function toStringArray(value: unknown): string[] {
 }
 
 /**
- * Gets a copy of the given plain value (as in JSON): every array and plain
- * object in it is copied, anything else is kept as it is. What a rule is made
- * of is stored as a copy, so that the caller's own array or object can be
- * changed (or used again) without changing the policy.
+ * Gets a copy of the given plain value (as in JSON): every array, date and plain
+ * object in it is copied, anything else (e.g. an instance of a class) is kept as it
+ * is. What a policy is made of is stored as a copy, so that the caller's own array
+ * or object can be changed (or used again) without changing the policy.
  * @param value
  */
 export function copyOf<T>(value: T): T {
   if (Array.isArray(value)) return value.map(copyOf) as T;
+  if (value instanceof Date) return new Date(value) as T;
   if (type(value) !== 'object') return value;
+  const proto = Object.getPrototypeOf(value);
+  if (proto !== null && proto !== Object.prototype) return value;
   return Object.fromEntries(
     Object.entries(value as object).map(([key, item]) => [key, copyOf(item)])
   ) as T;

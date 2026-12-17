@@ -94,9 +94,10 @@ function parseDenied(attributes: string[]): Denied[] {
  * `['*']` minus `['x']` → `['*', '!x']`; `['name', 'x.a']` minus `['x']` →
  * `['name']`.
  *
- * Rules that make exceptions are taken one by one, each from what the ones before
- * it left. So what all of them leave alone is still there: `['*']` minus
- * `['*', '!a']` and `['*', '!*.x']` → `['a.x']`.
+ * Rules that make exceptions and overlap are taken one by one, each from what the
+ * ones before it left. So what all of them leave alone is still there: `['*']` minus
+ * `['*', '!a']` and `['*', '!*.x']` → `['a.x']`. With too many of them for that (see
+ * `MAX_EXCEPTIONS`), the result can hold less; never more.
  */
 export function subtractAttributes(allowed: string[], denials: string[][]): string[] {
   const rules = denials.map(parseDenied);
@@ -112,9 +113,44 @@ export function subtractAttributes(allowed: string[], denials: string[][]): stri
   NotationGlob.normalize([allow[0], ...denials.flat()]);
 
   const isPlain = (d: Denied) => d.exceptions.length === 0;
-  return [denied.filter(isPlain), ...rules.map((rule) => rule.filter((d) => !isPlain(d)))]
-    .filter((rule) => rule.length > 0)
-    .reduce(subtractRule, allow);
+  let left = subtractBatch(allow, denied.filter(isPlain));
+  for (const batch of batchesOf(rules.map((rule) => rule.filter((d) => !isPlain(d))))) {
+    const exceptions = Math.max(...batch.map((d) => d.exceptions.length));
+    // all at once, then: what only several exceptions together leave is not kept
+    if (left.filter((a) => !a.startsWith('!')).length * exceptions > MAX_EXCEPTIONS) {
+      return subtractBatch(allow, denied);
+    }
+    left = subtractBatch(left, batch);
+  }
+  return left;
+}
+
+/**
+ * What several rules all leave alone is each exception of one narrowed to each of the
+ * others', so their numbers multiply. Up to this many, a check stays in milliseconds.
+ */
+const MAX_EXCEPTIONS = 500;
+
+/** Puts the rules that have nothing in common together: they can be taken at once. */
+function batchesOf(rules: Denied[][]): Denied[][] {
+  const batches: Denied[][] = [];
+  for (const rule of rules.filter((r) => r.length > 0)) {
+    const isApart = (batch: Denied[]) =>
+      !batch.some((a) => rule.some((b) => mayOverlap(a.glob, b.glob)));
+    const batch = batches.find(isApart);
+    if (batch) batch.push(...rule);
+    else batches.push([...rule]);
+  }
+  return batches;
+}
+
+/** Whether the globs can cover the same attribute; a quick check, `true` if in doubt. */
+function mayOverlap(a: Bare, b: Bare): boolean {
+  const isName = (note: string) => /^[^*[]/.test(note);
+  return a.notes.every((note, i) => {
+    const other = b.notes[i] ?? note;
+    return note === other || !isName(note) || !isName(other);
+  });
 }
 
 /**
@@ -126,7 +162,8 @@ export function subtractAttributes(allowed: string[], denials: string[][]): stri
  * still rule it out. An overlap is narrower than the globs it is made of, so it
  * is read after them and wins: nothing is re-allowed by accident.
  */
-function subtractRule(allow: string[], denied: Denied[]): string[] {
+function subtractBatch(allow: string[], denied: Denied[]): string[] {
+  if (denied.length === 0 || allow.length === 0) return allow;
   const list = parse(allow);
   const isHeld = (glob: Bare) => {
     const last = list.filter((n) => n.glob.covers(glob.glob)).pop();
