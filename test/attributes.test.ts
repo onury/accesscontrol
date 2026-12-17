@@ -29,7 +29,7 @@ describe('Test Suite: attribute sets', () => {
     expect(hasGrant(['!a', 'b'])).toBe(true);
   });
 
-  test('subtractAttributes() never leaves what a rule denies, and rarely less than it could', () => {
+  test('subtractAttributes() leaves all that no rule denies, and nothing else', () => {
     const exact = fuzz(700, ([allow, ...rules], label) => {
       const left = kept(subtractAttributes(allow, rules));
       const truth = PATHS.filter((p) => holds(allow, p) && !rules.some((d) => denies(d, p)));
@@ -39,7 +39,7 @@ describe('Test Suite: attribute sets', () => {
       ).toEqual([]);
       return left.length === truth.length;
     });
-    expect(exact).toBeGreaterThan(0.98);
+    expect(exact).toBe(1);
   });
 
   test('the union of two lists never holds what neither list does, and rarely less than it could', () => {
@@ -76,6 +76,52 @@ describe('Test Suite: attribute sets', () => {
     expect(left(['!*.*.x', 'a.b'], 'a.b.x')).toEqual([]);
     expect(left(['*', '!a.*', '*.x'], 'a.x')).toEqual(['a.x']); // a tie: not negated
     expect(left(['[*]', '![*].*.x', '[0].y.*'], '[0].y.x')).toEqual([]);
+  });
+
+  test('what several rules all leave alone is still there', () => {
+    expect(
+      subtractAttributes(
+        ['*'],
+        [
+          ['*', '!a'],
+          ['*', '!*.x']
+        ]
+      )
+    ).toEqual(['a.x']);
+    expect(
+      subtractAttributes(
+        ['*'],
+        [
+          ['*', '!*.b'],
+          ['*', '!a.*']
+        ]
+      )
+    ).toEqual(['a.b']);
+    expect(
+      subtractAttributes(
+        ['*'],
+        [
+          ['*', '!a'],
+          ['*', '!*.x'],
+          ['*', '!*.*.y']
+        ]
+      )
+    ).toEqual(['a.x.y']);
+    expect(
+      subtractAttributes(
+        ['*'],
+        [
+          ['*', '!a'],
+          ['*', '!b']
+        ]
+      )
+    ).toEqual([]);
+    expect(subtractAttributes(['*'], [['*', '!a'], ['a.b']])).toEqual(['a', '!a.b']);
+  });
+
+  test('a deny that contradicts itself denies', () => {
+    expect(subtractAttributes(['*'], [['a', '!a']])).toEqual(['*', '!a']);
+    expect(subtractAttributes(['*'], [['a', '!a.*']])).toEqual(['*', '!a']);
   });
 
   test('lists come out in their shortest form', () => {

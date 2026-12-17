@@ -26,20 +26,13 @@ import {
   evaluateConditionAsync
 } from './condition.js';
 import { EXTEND_KEY, GROUP_SEPARATOR } from './constants.js';
-import {
-  detail,
-  eachKey,
-  ecode,
-  impliedStar,
-  isEmptyArray,
-  isFilledStringArray,
-  toStringArray,
-  type
-} from './generic.js';
+import { copyOf, detail, eachKey, ecode, toStringArray, type } from './generic.js';
 import { extendRole, getRoleHierarchyOf } from './roles.js';
 import {
   type INameOptions,
+  isDenyEffect,
   normalizeAccessInfo,
+  normalizeAttributes,
   normalizeName,
   normalizeQueryInfo,
   validName
@@ -85,16 +78,8 @@ function normalizeGrant(
     });
   }
   const r = raw as Partial<IGrant>;
-  const rawAttrs =
-    r.attributes === undefined || r.attributes === null ? ['*'] : toStringArray(r.attributes);
-  if (!isEmptyArray(rawAttrs) && !isFilledStringArray(rawAttrs)) {
-    throw new AccessControlError(`Invalid attributes.${detail(safe, action)}`, {
-      code: ecode(opts.errorCodePrefix, ErrorCode.INVALID_GRANT),
-      action
-    });
-  }
-  const attributes = impliedStar(rawAttrs);
-
+  const isDeny = isDenyEffect(r.effect, opts, action);
+  const attributes = normalizeAttributes(r.attributes, isDeny, opts, action);
   const grant: IGrant = { attributes, possession: 'any' };
 
   if (r.possession !== undefined && r.possession !== null) {
@@ -108,26 +93,29 @@ function normalizeGrant(
     grant.possession = p as 'own' | 'any';
   }
 
-  if (r.effect !== undefined && r.effect !== null) {
-    if (r.effect !== 'grant' && r.effect !== 'deny') {
-      throw new AccessControlError(`Invalid effect.${detail(safe, action)}`, {
-        code: ecode(opts.errorCodePrefix, ErrorCode.INVALID_GRANT),
-        action
-      });
-    }
-    if (r.effect === 'deny') grant.effect = 'deny';
-  }
+  if (isDeny) grant.effect = 'deny';
 
   if (r.condition !== undefined && r.condition !== null) {
-    grant.condition = compileCondition(
-      r.condition,
-      pathPrefix,
-      opts.errorCodePrefix,
-      opts.safeErrors !== false
+    grant.condition = copyOf(
+      compileCondition(r.condition, pathPrefix, opts.errorCodePrefix, opts.safeErrors !== false)
     );
   }
 
   return grant;
+}
+
+/**
+ * Makes sure that a key is not defined yet. Keys are trimmed, so two of them in an
+ * object can stand for the same name (`'read'` and `'read '`), and the second one
+ * would replace the rules of the first, denies included.
+ * @throws {AccessControlError} - If the target already has the given name.
+ */
+function assertUnique(target: object, name: string, opts: INameOptions): void {
+  if (!Object.hasOwn(target, name)) return;
+  throw new AccessControlError(
+    `Invalid grants object. The same name is defined twice.${detail(opts.safeErrors !== false, name)}`,
+    { code: ecode(opts.errorCodePrefix, ErrorCode.INVALID_GRANT) }
+  );
 }
 
 /**
@@ -149,6 +137,7 @@ function normalizeResourceGrants(
     // any valid name is a permitted action (charset-validated); CRUD is not
     // special. Possession lives in the rule, so the key must be a bare name.
     const act = normalizeName(action, false, opts);
+    assertUnique(out, act, opts);
     const rules = (raw as UnknownObject)[action];
     if (!Array.isArray(rules)) {
       throw new AccessControlError(
@@ -172,7 +161,7 @@ function normalizeResourceGrants(
 function inspectGrantsList(list: IGrantsList, pathPrefix: string, opts: INameOptions): IGrants {
   const grants: IGrants = {};
   list.forEach((item: IGrantsListItem) => {
-    if (item && item.$extend === undefined) commitToGrants(grants, item, true, pathPrefix, opts);
+    if (item && item.$extend === undefined) commitToGrants(grants, item, pathPrefix, opts);
   });
   list.forEach((item: IGrantsListItem) => {
     if (item && item.$extend !== undefined) {
@@ -220,8 +209,8 @@ export function getInspectedGrants(
         { code: ecode(opts.errorCodePrefix, ErrorCode.INVALID_GRANT), role }
       );
     }
-    /* istanbul ignore next -- defensive: each role key is processed once */
-    if (!Object.hasOwn(grants, role)) grants[role] = {};
+    assertUnique(grants, role, opts);
+    grants[role] = {};
 
     eachKey(roleObj as UnknownObject, (key: string) => {
       if (key === EXTEND_KEY) {
@@ -231,6 +220,7 @@ export function getInspectedGrants(
         if (ext.length > 0) pendingExtends.push({ role, ext });
       } else {
         const resource = normalizeName(key, true, opts);
+        assertUnique(grants[role], resource, opts);
         grants[role][resource] = normalizeResourceGrants(
           (roleObj as UnknownObject)[key],
           pathPrefix,
@@ -320,31 +310,35 @@ export function toGrantsList(grants: IGrants): IGrantsList {
  * onto `grants[role][resource][action]` (an array — Option B, multiple rules
  * per action). Omitted attributes default to `['*']`.
  *
+ * The chain, an `IAccessInfo` object and a grants list row all go through here, so
+ * that each is validated the same way. What is stored is a copy.
+ *
  * @param grants
  * @param access
- * @param normalizeAll - Also validate/normalize `action`/`possession` (used for
- * flat list rows; the builder sets these itself).
  * @throws {AccessControlError} - If the access info fails validation.
  */
 export function commitToGrants(
   grants: IGrants,
   access: IAccessInfo | IGrantsListItem,
-  normalizeAll: boolean = false,
   pathPrefix: string = '$',
   opts: INameOptions = {}
 ) {
-  const ai = normalizeAccessInfo(access, normalizeAll, opts);
-  // Always validate the action used as a storage key — even on the builder path
-  // (normalizeAll=false). This rejects reserved/invalid action names (e.g. a
-  // custom `.action('__proto__', …)`) before they reach the grants map.
-  const action = normalizeName(ai.action as string, false, opts);
-  const possession = ((ai.possession as 'own' | 'any') ?? 'any') as 'own' | 'any';
+  const ai = normalizeAccessInfo(access, opts);
+  const action = ai.action as string;
+  const possession = ai.possession as 'own' | 'any';
   // Compile to canonical JSON up front so dedup (condKey) and storage compare
   // equivalent conditions consistently.
   const condition =
     ai.condition === undefined
       ? undefined
-      : compileCondition(ai.condition, pathPrefix, opts.errorCodePrefix, opts.safeErrors !== false);
+      : copyOf(
+          compileCondition(
+            ai.condition,
+            pathPrefix,
+            opts.errorCodePrefix,
+            opts.safeErrors !== false
+          )
+        );
 
   (ai.role as string[]).forEach((role: string) => {
     if (!Object.hasOwn(grants, role)) grants[role] = {};
@@ -364,7 +358,7 @@ export function commitToGrants(
       // up instead: a later one never gives back what an earlier one took. Each
       // stays a rule of its own, as a negated attribute is an exception to its
       // own rule only.
-      const attributes = toStringArray(ai.attributes);
+      const attributes = [...(ai.attributes as string[])];
       const existing = resItem[action].find(
         /* istanbul ignore next -- defensive `?? default`s: stored rules are normalized */
         (g: IGrant) =>
@@ -388,9 +382,9 @@ export function commitToGrants(
 
 /**
  * Determines whether the requester owns the record; `undefined` when that can't
- * be verified (record, owner or user id missing).
+ * be verified (record, owner or user id missing, or the resolver doesn't say).
  *
- * Precedence: a custom `owner(ctx)` resolver wins (`true` ⇒ owned); otherwise
+ * Precedence: a custom `owner(ctx)` resolver wins (its `true` or `false`); otherwise
  * the `ownerField` convention compares `context.user.id` to
  * `context.<resource>[ownerField]`. With **no resolver configured**, ownership
  * is not enforced — an `own` rule applies as in v2 (option (b)).
@@ -400,7 +394,11 @@ function ownsRecord(
   resource: string,
   options?: IResolveOptions
 ): boolean | undefined {
-  if (typeof options?.owner === 'function') return options.owner(ctx) === true;
+  if (typeof options?.owner === 'function') {
+    const isOwner: unknown = options.owner(ctx);
+    // anything else (nothing, or a promise) doesn't say
+    return typeof isOwner === 'boolean' ? isOwner : undefined;
+  }
   const ownerField = options?.ownerField;
   if (!ownerField) return true; // no resolver ⇒ no ownership gate (v2)
   // prototype-safe: only an own context property counts as the record (a
@@ -643,7 +641,8 @@ function newRoleRules(): RoleRules {
  * both kinds of query, an `own` rule only to an `own` query for a record the
  * requester owns. When that can't be verified, `strict.checks` (default `true`)
  * takes the safe side: an `own` grant is left out and an `own` deny applies.
- * With it off, both apply. Pure & sync.
+ * With it off, both apply; a custom `owner` resolver that answers neither `true` nor
+ * `false` still gets the safe side. Pure & sync.
  */
 function applyRule(
   rule: IGrant,
@@ -653,11 +652,13 @@ function applyRule(
   acc: RoleRules,
   flags: ResolveFlags
 ): void {
-  const isOwn = rule.possession === 'own';
+  const isOwn = rule.possession !== 'any';
   if (isOwn) {
     if (s.possession === 'any') return;
     const owned = ownsRecord(ctx, s.resource, options);
-    const unverified = owned === undefined && options?.strictChecks !== false;
+    // with the checks off, a missing owner is let through; not a resolver's non-answer
+    const isLenient = options?.strictChecks === false && typeof options.owner !== 'function';
+    const unverified = owned === undefined && !isLenient;
     if (owned === false || unverified) flags.ownFail = true;
     if (owned === false || (unverified && rule.effect !== 'deny')) return;
   }

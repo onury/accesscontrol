@@ -151,4 +151,24 @@ describe('Test Suite: ownership (P4)', () => {
     expect(own.granted).toBe(false);
     expect(own.reason).toBe('no_grant');
   });
+
+  test('an owner() that answers neither true nor false: no own grant, and deny own applies', async () => {
+    for (const checks of [true, false]) {
+      for (const answer of [undefined, null, 0, 1, 'yes', {}, Promise.resolve(true)]) {
+        const policy = { owner: () => answer as any, strict: { checks } };
+        const ac = new AccessControl({}, { policy });
+        ac.grant('u').readOwn('own').readAny('emp').deny('u').readOwn('emp', ['salary']);
+        expect(ac.can('u').readOwn('own').granted).toBe(false);
+        expect(ac.can('u').readOwn('own').reason).toBe('ownership_failed');
+        expect(ac.can('u').readOwn('emp').attributes).toEqual(['*', '!salary']);
+        expect(await ac.can('u').readOwn('own').grantedAsync).toBe(false);
+      }
+      const owner = (ctx: any) => ctx.mine;
+      const ac = new AccessControl({}, { policy: { owner, strict: { checks } } });
+      ac.grant('u').readOwn('own').readAny('emp').deny('u').readOwn('emp', ['salary']);
+      expect(ac.can('u', { mine: true }).readOwn('own').granted).toBe(true);
+      expect(ac.can('u', { mine: false }).readOwn('own').granted).toBe(false);
+      expect(ac.can('u', { mine: false }).readOwn('emp').attributes).toEqual(['*']);
+    }
+  });
 });

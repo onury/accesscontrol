@@ -891,7 +891,15 @@ async function evalNodeAsync(
           code: ErrorCode.UNKNOWN_CONDITION_FN
         });
       }
-      return (await f(ctx, (o as { args?: unknown }).args)) === true;
+      const result: unknown = await f(ctx, (o as { args?: unknown }).args);
+      // a truthy value that is not `true` (a record, a count) could mean either: read as
+      // `false`, it would skip a deny, or pass a `not`.
+      if (result && result !== true) {
+        throw new AccessControlError(`Condition function should return a boolean: "${name}".`, {
+          code: ErrorCode.INVALID_CONDITION
+        });
+      }
+      return result === true;
     }
   }
   if (typeof node === 'string') {

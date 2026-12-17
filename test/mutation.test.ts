@@ -19,13 +19,14 @@ import {
   getRoleHierarchyOf,
   hasValidNames,
   impliedStar,
+  isDenyEffect,
   isFilledStringArray,
   normalizeAccessInfo,
   normalizeActionPossession,
+  normalizeAttributes,
   normalizeName,
   normalizeQueryInfo,
   preCreateRoles,
-  resetAttributes,
   validName
 } from '../src/utils/index.js';
 
@@ -233,9 +234,15 @@ describe('Mutation kills: validation messages, fields & boundaries', () => {
     expect(grab(() => normalizeActionPossession({ action: '' })).message).toContain(
       'Invalid action'
     );
-    expect(grab(() => normalizeActionPossession({ action: 'read:all' })).message).toContain(
-      'Invalid action possession'
+    for (const action of ['read:all', 'read:', 'read: ', 'read:own:any', 'read:own:', 'read:OWN']) {
+      const e = grab(() => normalizeActionPossession({ action }));
+      expect(e.message).toBe('Invalid action possession.');
+      expect(e.code).toBe(ErrorCode.INVALID_ACTION);
+    }
+    expect(grab(() => normalizeActionPossession({ action: 'read:' }, VERBOSE)).message).toContain(
+      'Got: "read:"'
     );
+    expect((normalizeActionPossession({ action: 'read: own' }) as any).possession).toBe('own');
   });
 
   test('normalizeQueryInfo / normalizeAccessInfo: messages + defaults', () => {
@@ -246,11 +253,11 @@ describe('Mutation kills: validation messages, fields & boundaries', () => {
     );
     expect(grab(() => normalizeAccessInfo('x' as any)).message).toContain('Invalid IAccessInfo');
     // attributes default to ['*'] when omitted
-    expect(normalizeAccessInfo({ role: 'r', resource: 's' }).attributes).toEqual(['*']);
+    const info = { role: 'r', resource: 's', action: 'read' };
+    expect(normalizeAccessInfo(info).attributes).toEqual(['*']);
+    expect(normalizeAccessInfo(info).possession).toBe('any');
     // effect:'deny' marks denied
-    expect(normalizeAccessInfo({ role: 'r', resource: 's', effect: 'deny' } as any).denied).toBe(
-      true
-    );
+    expect(normalizeAccessInfo({ ...info, effect: 'deny' } as any).denied).toBe(true);
   });
 });
 
@@ -783,17 +790,43 @@ describe('Mutation kills: validation util edges (round 2)', () => {
       'Invalid resource(s)'
     );
     expect(
-      normalizeAccessInfo({ role: 'r', resource: 's', attributes: null } as any).attributes
+      normalizeAccessInfo({ role: 'r', resource: 's', action: 'a', attributes: null } as any)
+        .attributes
     ).toEqual(['*']); // null ⇒ ['*']
   });
 
-  test('resetAttributes: omitted ⇒ ["*"]; an explicit list, empty or not, preserved', () => {
-    expect(resetAttributes({} as any).attributes).toEqual(['*']);
-    expect(resetAttributes({ attributes: undefined } as any).attributes).toEqual(['*']);
-    expect(resetAttributes({ attributes: null } as any).attributes).toEqual(['*']);
-    expect(resetAttributes({ attributes: [] } as any).attributes).toEqual([]);
-    expect(resetAttributes({ attributes: '' } as any).attributes).toEqual('');
-    expect(resetAttributes({ attributes: ['x'] } as any).attributes).toEqual(['x']);
+  test('normalizeAttributes: omitted ⇒ ["*"]; an explicit list is copied, anything else throws', () => {
+    expect(normalizeAttributes(undefined, false)).toEqual(['*']);
+    expect(normalizeAttributes(null, true)).toEqual(['*']);
+    const list = ['x', '!x.y'];
+    expect(normalizeAttributes(list, false)).toEqual(list);
+    expect(normalizeAttributes(list, false)).not.toBe(list);
+    expect(normalizeAttributes('x, y;z', true)).toEqual(['x', 'y', 'z']);
+    expect(normalizeAttributes(['!x'], false)).toEqual(['*', '!x']);
+    // an empty list is kept; as a string, only where it can't lift a deny
+    expect(normalizeAttributes([], false)).toEqual([]);
+    expect(normalizeAttributes([], true)).toEqual([]);
+    expect(normalizeAttributes('', false)).toEqual([]);
+    expect(normalizeAttributes('  ', false)).toEqual([]);
+    for (const value of ['', ' ', 'a,', {}, 1, true, [1], ['a', ''], [null]]) {
+      const e = grab(() => normalizeAttributes(value, true, VERBOSE, 'read'));
+      expect(e.code).toBe(ErrorCode.INVALID_GRANT);
+      expect(e.message).toContain('Invalid attributes. Got:');
+      expect(e.action).toBe('read');
+    }
+    expect(grab(() => normalizeAttributes({}, false)).message).toBe('Invalid attributes.');
+  });
+
+  test('isDenyEffect: `grant`, `deny` or omitted, nothing else', () => {
+    expect([undefined, null, 'grant'].map((v) => isDenyEffect(v))).toEqual([false, false, false]);
+    expect(isDenyEffect('deny')).toBe(true);
+    for (const value of ['DENY', 'deny ', 'allow', '', true, 0]) {
+      const e = grab(() => isDenyEffect(value, VERBOSE, 'read'));
+      expect(e.code).toBe(ErrorCode.INVALID_GRANT);
+      expect(e.message).toContain('Invalid effect. Got:');
+      expect(e.action).toBe('read');
+    }
+    expect(grab(() => isDenyEffect('x')).message).toBe('Invalid effect.');
   });
 });
 
@@ -1148,9 +1181,7 @@ describe('Mutation kills: error codes, redaction & detail() (round 5)', () => {
       ErrorCode.INVALID_NAME
     );
     expect(grab(() => normalizeAccessInfo({ role: 'r' } as any)).code).toBe(ErrorCode.INVALID_NAME);
-    expect(grab(() => normalizeAccessInfo({ role: [] } as any, false, VERBOSE)).message).toContain(
-      'Got:'
-    );
+    expect(grab(() => normalizeAccessInfo({ role: [] } as any, VERBOSE)).message).toContain('Got:');
   });
 
   test('roles util: codes + safe/verbose messages', () => {

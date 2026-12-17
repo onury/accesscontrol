@@ -66,6 +66,21 @@ export function toStringArray(value: unknown): string[] {
 }
 
 /**
+ * Gets a copy of the given plain value (as in JSON): every array and plain
+ * object in it is copied, anything else is kept as it is. What a rule is made
+ * of is stored as a copy, so that the caller's own array or object can be
+ * changed (or used again) without changing the policy.
+ * @param value
+ */
+export function copyOf<T>(value: T): T {
+  if (Array.isArray(value)) return value.map(copyOf) as T;
+  if (type(value) !== 'object') return value;
+  return Object.fromEntries(
+    Object.entries(value as object).map(([key, item]) => [key, copyOf(item)])
+  ) as T;
+}
+
+/**
  * Checks whether the given array consists of non-empty string items.
  * (Array can be empty but no item should be an empty string.)
  * @param arr - Array to be checked.

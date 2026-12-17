@@ -10,9 +10,9 @@ import {
   type INameOptions,
   isInfoFulfilled,
   lockAC,
+  normalizeActionPossession,
+  normalizeAttributes,
   preCreateRoles,
-  resetAttributes,
-  toStringArray,
   type
 } from '../utils/index.js';
 
@@ -78,10 +78,10 @@ export class Access {
       }
       // if an IAccessInfo instance is passed and it has 'action' defined, we
       // should directly commit it to grants.
-      (roleOrInfo as IAccessInfo).denied = denied;
-      this._ = resetAttributes(roleOrInfo as IAccessInfo);
+      // it's a copy: the object is the caller's, who may use it again.
+      this._ = { ...(roleOrInfo as IAccessInfo), denied };
       if (isInfoFulfilled(this._)) {
-        commitToGrants(this._grants, this._, true, this._pathPrefix, this._nameOpts);
+        commitToGrants(this._grants, this._, this._pathPrefix, this._nameOpts);
         (this._ac as any)._emitChange(this._.denied ? 'deny' : 'grant', {
           role: this._.role,
           resource: this._.resource,
@@ -268,9 +268,9 @@ export class Access {
    * ac.grant('author').action('publish:own', 'article', ['*']);  // ownership-gated
    */
   action(actionSpec: string, resource?: string | string[], attributes?: string | string[]): Access {
-    const [action, poss] = String(actionSpec).split(':');
-    const possession = (poss ?? Possession.ANY) as Possession;
-    return this._prepareAndCommit(action as Action, possession, resource, attributes);
+    const info = normalizeActionPossession({ action: String(actionSpec) }, this._nameOpts);
+    const possession = info.possession as Possession;
+    return this._prepareAndCommit(info.action as Action, possession, resource, attributes);
   }
 
   /**
@@ -522,8 +522,11 @@ export class Access {
     // an argument wins, then a list set by `.attributes()` in the chain;
     // omitted ⇒ all attributes. For a grant this allows all; for a deny this
     // denies all (deny-overrides). Explicit `[]` is preserved.
-    const attrs = attributes ?? this._.attributes;
-    this._.attributes = attrs ? toStringArray(attrs) : ['*'];
+    this._.attributes = normalizeAttributes(
+      attributes ?? this._.attributes,
+      this.denied,
+      this._nameOpts
+    );
 
     // fold pending `.during()` schedules into the condition (AND semantics).
     if (this._during.length > 0) {
@@ -534,7 +537,7 @@ export class Access {
       this._.condition = parts.length === 1 ? parts[0] : { and: parts };
     }
 
-    commitToGrants(this._grants, this._, false, this._pathPrefix, this._nameOpts);
+    commitToGrants(this._grants, this._, this._pathPrefix, this._nameOpts);
 
     // announce the policy edit (grant/deny) before resetting per-action state.
     (this._ac as any)._emitChange(this._.denied ? 'deny' : 'grant', {

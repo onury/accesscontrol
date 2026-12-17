@@ -742,3 +742,206 @@ describe('Adversarial: `deny any` and the cascade of an `any` grant into `own`',
     expect([...ac.can('u', mine).readAny('post').attributes].sort()).toEqual(['a', 'x']);
   });
 });
+
+describe('Adversarial: a rule means the same however it is written, or it is refused', () => {
+  const POLICY = { policy: { ownerField: 'ownerId' } };
+  const theirs = { user: { id: 1 }, post: { ownerId: 2 } };
+  const mine = { user: { id: 1 }, post: { ownerId: 1 } };
+  const list = (rows: unknown) => () => new AccessControl(rows as any);
+
+  test('action(): a possession with a typo never becomes `any`', () => {
+    for (const spec of ['update:OWN', 'update:onw', 'update:', 'update:own:x', ':own']) {
+      for (const rule of ['grant', 'deny'] as const) {
+        const ac = new AccessControl({}, POLICY);
+        const code = spec === ':own' ? 'INVALID_NAME' : 'INVALID_ACTION';
+        expect(grab(() => ac[rule]('u').action(spec, 'post')).code).toBe(code);
+        expect(grab(() => ac[rule]('u').do(spec, 'post')).code).toBe(code);
+        expect(ac.getGrants()).toEqual({ u: {} });
+      }
+    }
+    // spaces are trimmed, as everywhere else
+    const ac = new AccessControl({}, POLICY);
+    ac.grant('u').action(' update : own ', 'post');
+    expect(ac.can('u', theirs).updateAny('post').granted).toBe(false);
+    expect(ac.can('u', theirs).updateOwn('post').granted).toBe(false);
+    expect(ac.can('u', mine).updateOwn('post').granted).toBe(true);
+    expect(ac.getGrants()).toEqual({
+      u: { post: { update: [{ attributes: ['*'], possession: 'own' }] } }
+    });
+  });
+
+  test('an unknown `effect` is refused in every form, never read as a grant', () => {
+    const row = { role: 'u', resource: 'p', action: 'read:any' };
+    for (const effect of ['DENY', 'Deny', 'deny ', 'denied', '', true]) {
+      expect(grab(list([{ ...row, effect }])).code).toBe('INVALID_GRANT');
+      expect(grab(list({ u: { p: { read: [{ effect }] } } })).code).toBe('INVALID_GRANT');
+      expect(grab(() => new AccessControl().grant({ ...row, effect } as any)).code).toBe(
+        'INVALID_GRANT'
+      );
+    }
+    for (const effect of [undefined, null, 'grant']) {
+      expect(
+        list([{ ...row, effect }])()
+          .can('u')
+          .readAny('p').granted
+      ).toBe(true);
+    }
+    const ac = list([row, { ...row, effect: 'deny' }])();
+    expect(ac.can('u').readAny('p').granted).toBe(false);
+  });
+
+  test('attributes that are not a list of strings are refused in every form', () => {
+    const row = { role: 'u', resource: 'p', action: 'read:any' };
+    for (const attributes of [{}, 1, true, [1], ['a', ''], 'a,'] as any[]) {
+      for (const effect of ['grant', 'deny'] as const) {
+        expect(grab(list([{ ...row, effect, attributes }])).code).toBe('INVALID_GRANT');
+        const rule = { effect, attributes };
+        expect(grab(list({ u: { p: { read: [rule] } } })).code).toBe('INVALID_GRANT');
+        const ac = new AccessControl();
+        expect(grab(() => ac[effect]('u').readAny('p', attributes)).code).toBe('INVALID_GRANT');
+        expect(grab(() => ac[effect]({ ...row, attributes })).code).toBe('INVALID_GRANT');
+        expect(grab(() => ac[effect]('u').attributes(attributes).readAny('p')).code).toBe(
+          'INVALID_GRANT'
+        );
+      }
+    }
+  });
+
+  test('an empty string is an empty list: a grant of nothing, and no way to lift a deny', () => {
+    const info = { role: 'u', resource: 'p', action: 'read:any', attributes: '' };
+    const all = (effect: 'grant' | 'deny') => {
+      const chain = (write: (ac: AccessControl) => unknown) => () => {
+        const ac = new AccessControl();
+        write(ac);
+        return ac;
+      };
+      return [
+        chain((ac) => ac[effect]('u').readAny('p', '')),
+        chain((ac) => ac[effect]('u').attributes(' ').readAny('p')),
+        chain((ac) => ac[effect](info as any)),
+        list([{ ...info, effect }]),
+        list({ u: { p: { read: [{ effect, attributes: '' }] } } })
+      ];
+    };
+    for (const make of all('grant')) {
+      expect(make().can('u').readAny('p').granted).toBe(false);
+      expect(make().can('u').readAny('p').attributes).toEqual([]);
+    }
+    for (const make of all('deny')) expect(grab(make).code).toBe('INVALID_GRANT');
+  });
+
+  test('an info object can be used again: grant() and deny() leave it as it is', () => {
+    const info = Object.freeze({
+      role: 'u',
+      resource: 'p',
+      action: 'read:any',
+      attributes: Object.freeze(['title'])
+    }) as any;
+    const before = JSON.stringify(info);
+    for (let i = 0; i < 2; i++) {
+      const ac = new AccessControl();
+      ac.grant(info);
+      ac.grant(info);
+      expect(ac.can('u').readAny('p').attributes).toEqual(['title']);
+      ac.deny(info);
+      expect(ac.can('u').readAny('p').granted).toBe(false);
+    }
+    expect(JSON.stringify(info)).toBe(before);
+    // also when the chain goes on from it
+    const part = { role: 'u', resource: 'p', attributes: ['title'] };
+    const ac = new AccessControl();
+    ac.grant(part).readAny().readOwn();
+    ac.grant(part).updateAny();
+    expect(ac.can('u').updateAny('p').attributes).toEqual(['title']);
+    expect(part).toEqual({ role: 'u', resource: 'p', attributes: ['title'] });
+  });
+
+  test('what is stored is a copy: changing the list it came from changes no rule', () => {
+    const condition = { and: [['$.role', 'in', ['u']]] } as any;
+    const make = (attributes: string[]) => {
+      const row = { role: 'u', resource: 'p', action: 'read:any' };
+      const chain = new AccessControl();
+      chain.grant('u').readAny('p').deny('u').where(condition).readAny('p', attributes);
+      const info = new AccessControl();
+      info
+        .grant('u')
+        .readAny('p')
+        .deny({ ...row, attributes, condition });
+      return [
+        chain,
+        info,
+        list([row, { ...row, effect: 'deny', attributes, condition }])(),
+        list({ u: { p: { read: [{}, { effect: 'deny', attributes, condition }] } } })()
+      ];
+    };
+    const attributes = ['secret'];
+    const all = make(attributes);
+    attributes[0] = 'other';
+    attributes.length = 0;
+    condition.and[0][2][0] = 'nobody';
+    for (const ac of all) {
+      expect(ac.can('u').readAny('p').attributes).toEqual(['*', '!secret']);
+      ac.lock();
+    }
+    attributes.push('still mine'); // not frozen by lock()
+    condition.and[0][2].push('x');
+
+    // nor does one that is used for the next rule
+    const ac = new AccessControl();
+    const reused = ['a'];
+    ac.grant('u').readAny('p').deny('u').readAny('p', reused);
+    reused[0] = 'b';
+    ac.deny('u').readAny('p', reused);
+    expect(ac.can('u').readAny('p').attributes).toEqual(['*', '!a', '!b']);
+
+    // nor a listener that edits the event
+    const heard = new AccessControl();
+    heard.on('change', (e: any) => {
+      if (e.detail?.attributes) e.detail.attributes.length = 0;
+    });
+    heard.grant('u').readAny('p').deny('u').readAny('p', ['secret']);
+    expect(heard.can('u').readAny('p').attributes).toEqual(['*', '!secret']);
+  });
+
+  test('two keys for the same name are refused: the second would replace the denies of the first', () => {
+    const deny = [{}, { effect: 'deny', attributes: ['s'] }];
+    for (const grants of [
+      { u: { p: { read: deny, 'read ': [{}] } } },
+      { u: { p: { read: deny }, ' p': { read: [{}] } } },
+      { u: { p: { read: deny } }, 'u ': { p: { read: [{}] } } }
+    ]) {
+      const e = grab(list(grants));
+      expect(e.code).toBe('INVALID_GRANT');
+      expect(e.message).toBe('Invalid grants object. The same name is defined twice.');
+      const verbose = grab(
+        () => new AccessControl(grants as any, { engine: { safeErrors: false } })
+      );
+      expect(verbose.message).toMatch(/Got: "(read|p|u)"/);
+    }
+  });
+
+  test('a condition function that returns a value that is not a boolean is an error', async () => {
+    const ac = new AccessControl();
+    let result: unknown;
+    ac.defineCondition('fn', async () => result as boolean);
+    ac.grant('u').readAny('p').deny('u').where({ fn: 'fn' }).readAny('p');
+    ac.grant('v')
+      .where({ not: { fn: 'fn' } })
+      .readAny('p');
+    for (result of [1, 'yes', {}, []]) {
+      for (const role of ['u', 'v']) {
+        await expect(ac.can(role).readAny('p').grantedAsync).rejects.toMatchObject({
+          code: 'INVALID_CONDITION',
+          message: 'Condition function should return a boolean: "fn".'
+        });
+        expect(await ac.tryCan(role).readAny('p').grantedAsync).toBe(false);
+      }
+    }
+    for (result of [false, undefined, null, 0, '']) {
+      expect(await ac.can('u').readAny('p').grantedAsync).toBe(true);
+    }
+    result = true;
+    expect(await ac.can('u').readAny('p').grantedAsync).toBe(false);
+    expect(await ac.can('v').readAny('p').grantedAsync).toBe(false);
+  });
+});

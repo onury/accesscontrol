@@ -9,7 +9,15 @@ import {
   POSSESSION_SEPARATOR,
   RESERVED_NAMES
 } from './constants.js';
-import { detail, ecode, hasDefined, impliedStar, toStringArray, type } from './generic.js';
+import {
+  detail,
+  ecode,
+  hasDefined,
+  impliedStar,
+  isFilledStringArray,
+  toStringArray,
+  type
+} from './generic.js';
 
 // ----------------------
 // AC VALIDATION UTILS
@@ -167,6 +175,12 @@ export function normalizeActionPossession(
   }
 
   const s = info.action.split(POSSESSION_SEPARATOR);
+  // `read:` or `read:own:x` is a typo, and it should not be read as `read:any`.
+  if (s.length > 2 || s[1]?.trim() === '') {
+    throw new AccessControlError(`Invalid action possession.${detail(safe, info.action)}`, {
+      code: ecode(opts.errorCodePrefix, ErrorCode.INVALID_ACTION)
+    });
+  }
   // any valid name is a permitted action (not just CRUD). The `Action` enum
   // stays as CRUD convenience constants; unknown-action protection is opt-in via
   // `strict.actions`, enforced at check time.
@@ -223,18 +237,69 @@ export function normalizeQueryInfo(query: IQueryInfo, opts: INameOptions = {}): 
 }
 
 /**
- * Normalizes the roles, resources and attributes in the given `IAccessInfo`.
- * Attributes default to `['*']` when omitted (a deny rule with omitted
- * attributes therefore denies **all** attributes; deny-overrides).
+ * Normalizes the attributes of a rule into a new list, whichever way the rule is
+ * written. Omitted attributes are all of them (`['*']`), and a list of negations
+ * only implies a leading `'*'` (e.g. `['!password']` ⇒ `['*', '!password']`).
+ *
+ * An explicit `[]` is kept: a grant of no attributes, or a deny of none. So is an
+ * empty string on a grant. On a deny, where it would lift it, it's an error.
+ *
+ * @param value - The attributes as given.
+ * @param isDeny - Whether the rule is a deny.
+ * @param [opts] - Safe-errors policy.
+ * @param [action] - Action of the rule, if known; for the error.
+ * @throws {AccessControlError} - If it's not a list of (non-empty) strings.
+ */
+export function normalizeAttributes(
+  value: unknown,
+  isDeny: boolean,
+  opts: INameOptions = {},
+  action?: string
+): string[] {
+  if (value === undefined || value === null) return ['*'];
+  const isBlank = typeof value === 'string' && value.trim() === '';
+  if (isBlank && !isDeny) return [];
+  const list = toStringArray(value);
+  const isValid = Array.isArray(value) || typeof value === 'string';
+  if (!isValid || !isFilledStringArray(list)) {
+    throw new AccessControlError(`Invalid attributes.${detail(opts.safeErrors !== false, value)}`, {
+      code: ecode(opts.errorCodePrefix, ErrorCode.INVALID_GRANT),
+      action
+    });
+  }
+  return impliedStar([...list]);
+}
+
+/**
+ * Checks the `effect` of a rule, whichever way the rule is written.
+ *
+ * @param value - The effect as given. Omitted, it's a grant.
+ * @param [opts] - Safe-errors policy.
+ * @param [action] - Action of the rule, if known; for the error.
+ * @returns - Whether it's a deny.
+ * @throws {AccessControlError} - If it's neither `'grant'` nor `'deny'`.
+ */
+export function isDenyEffect(value: unknown, opts: INameOptions = {}, action?: string): boolean {
+  if (value === undefined || value === null) return false;
+  if (value !== 'grant' && value !== 'deny') {
+    throw new AccessControlError(`Invalid effect.${detail(opts.safeErrors !== false, value)}`, {
+      code: ecode(opts.errorCodePrefix, ErrorCode.INVALID_GRANT),
+      action
+    });
+  }
+  return value === 'deny';
+}
+
+/**
+ * Normalizes every part of the given `IAccessInfo` into a new object: roles,
+ * resources, action, possession, effect and attributes.
  *
  * @param access
- * @param [all=false] - Whether to also validate/normalize `action`/`possession`.
  * @param [opts] - Charset / safe-errors policy.
- * @throws {AccessControlError} - If invalid role/resource found.
+ * @throws {AccessControlError} - If any of them is invalid.
  */
 export function normalizeAccessInfo(
   access: IAccessInfo | IGrantsListItem,
-  all: boolean = false,
   opts: INameOptions = {}
 ): IAccessInfo {
   const safe = opts.safeErrors !== false;
@@ -246,7 +311,7 @@ export function normalizeAccessInfo(
   const accessInfo = Object.assign({}, access) as IAccessInfo & { effect?: string };
 
   // a deny may be expressed via `denied` (builder) or `effect: 'deny'` (list row)
-  if (accessInfo.effect === 'deny') accessInfo.denied = true;
+  if (isDenyEffect(accessInfo.effect, opts)) accessInfo.denied = true;
 
   const roles = toStringArray(accessInfo.role);
   if (roles.length === 0) {
@@ -264,29 +329,11 @@ export function normalizeAccessInfo(
   }
   accessInfo.resource = resources.map((r: string) => normalizeName(r, true, opts));
 
-  // omitted ⇒ all attributes; explicit `[]` is preserved (grant/deny nothing);
-  // a negation-only list implies a leading '*' (e.g. ['!password'] ⇒ ['*','!password'])
-  accessInfo.attributes =
-    accessInfo.attributes === undefined || accessInfo.attributes === null
-      ? ['*']
-      : impliedStar(toStringArray(accessInfo.attributes));
+  accessInfo.attributes = normalizeAttributes(
+    accessInfo.attributes,
+    Boolean(accessInfo.denied),
+    opts
+  );
 
-  if (all) normalizeActionPossession(accessInfo, opts);
-
-  return accessInfo;
-}
-
-/**
- * Used to re-set (prepare) the `attributes` of an `IAccessInfo` object when it
- * is first initialized via the `.grant()` / `.deny()` chain. Omitted
- * attributes default to `['*']`; an explicit `[]` (or `''`) is kept, as every
- * other authoring path keeps it — an empty allow-list never widens to
- * everything.
- * @param access
- */
-export function resetAttributes(access: IAccessInfo): IAccessInfo {
-  if (access.attributes === undefined || access.attributes === null) {
-    access.attributes = ['*'];
-  }
-  return access;
+  return normalizeActionPossession(accessInfo, opts) as IAccessInfo;
 }

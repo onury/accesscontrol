@@ -94,14 +94,13 @@ function parseDenied(attributes: string[]): Denied[] {
  * `['*']` minus `['x']` → `['*', '!x']`; `['name', 'x.a']` minus `['x']` →
  * `['name']`.
  *
- * The result is made of the allowed globs, narrowed to each denied glob and to
- * each exception, every one signed by whether it is allowed and not denied. A
- * glob narrowed to an exception comes with its overlap with each glob that may
- * still rule it out. An overlap is narrower than the globs it is made of, so it
- * is read after them and wins: nothing is re-allowed by accident.
+ * Rules that make exceptions are taken one by one, each from what the ones before
+ * it left. So what all of them leave alone is still there: `['*']` minus
+ * `['*', '!a']` and `['*', '!*.x']` → `['a.x']`.
  */
 export function subtractAttributes(allowed: string[], denials: string[][]): string[] {
-  const denied = denials.flatMap(parseDenied);
+  const rules = denials.map(parseDenied);
+  const denied = rules.flat();
   if (denied.length === 0) return allowed;
   const allow = NotationGlob.normalize(allowed);
   if (allow.length === 0) return [];
@@ -112,6 +111,22 @@ export function subtractAttributes(allowed: string[], denials: string[][]): stri
   // be meant for the same resource
   NotationGlob.normalize([allow[0], ...denials.flat()]);
 
+  const isPlain = (d: Denied) => d.exceptions.length === 0;
+  return [denied.filter(isPlain), ...rules.map((rule) => rule.filter((d) => !isPlain(d)))]
+    .filter((rule) => rule.length > 0)
+    .reduce(subtractRule, allow);
+}
+
+/**
+ * Subtracts the denied globs from a normalized list.
+ *
+ * The result is made of the allowed globs, narrowed to each denied glob and to
+ * each exception, every one signed by whether it is allowed and not denied. A
+ * glob narrowed to an exception comes with its overlap with each glob that may
+ * still rule it out. An overlap is narrower than the globs it is made of, so it
+ * is read after them and wins: nothing is re-allowed by accident.
+ */
+function subtractRule(allow: string[], denied: Denied[]): string[] {
   const list = parse(allow);
   const isHeld = (glob: Bare) => {
     const last = list.filter((n) => n.glob.covers(glob.glob)).pop();
