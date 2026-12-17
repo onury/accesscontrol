@@ -55,10 +55,10 @@ with `[]` allows **no** attributes, so `granted` is `false`, and a deny with
 only the allowed attributes — handy for shaping API responses.
 
 ```js
-ac.grant('user').readOwn('account', ['*', '!password', 'profile.*']);
+ac.grant('user').readOwn('account', ['*', '!password']);
 
 const perm = ac.can('user').readOwn('account');
-perm.attributes;            // ['*', '!password', 'profile.*']
+perm.attributes;            // ['*', '!password']
 perm.filter(accountRecord); // a copy without `password`
 ```
 
