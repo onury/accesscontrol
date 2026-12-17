@@ -549,6 +549,112 @@ describe('Adversarial: a deny takes away exactly what it names', () => {
   });
 });
 
+describe('Adversarial: attribute lists that carry negations', () => {
+  const user = () => ({ id: 1, meta: { profile: { name: 'n', ssn: 's' }, other: 1 } });
+
+  test('a repeated exception does not undo a narrower deny of the same rule', () => {
+    const deny = ['*', 'a.x', '!a', '!a'];
+    const data = () => ({ a: { x: 'secret', y: 'ok' }, b: 'blocked' });
+    const built = new AccessControl();
+    built.grant('u').readAny('r').deny('u').readAny('r', deny);
+    const listed = new AccessControl([
+      { role: 'u', resource: 'r', action: 'read:any', attributes: ['*'] },
+      { role: 'u', resource: 'r', action: 'read:any', attributes: deny, effect: 'deny' }
+    ]);
+    const given = new AccessControl({
+      u: { r: { read: [{ attributes: ['*'] }, { attributes: deny, effect: 'deny' }] } }
+    });
+    for (const ac of [built, listed, given]) {
+      expect(ac.can('u').readAny('r').filter(data())).toEqual({ a: { y: 'ok' } });
+    }
+  });
+
+  test('a union of roles never brings back what each of them denies', () => {
+    const ac = new AccessControl();
+    ac.grant('r1').readAny('user').deny('r1').readAny('user', ['meta']);
+    ac.grant('r2').readAny('user', ['meta.profile']);
+    ac.deny('r2').readAny('user', ['meta.profile.ssn']);
+    for (const roles of [
+      ['r1', 'r2'],
+      ['r2', 'r1']
+    ]) {
+      const out = ac.can(roles).readAny('user').filter(user());
+      expect(JSON.stringify(out)).not.toContain('ssn');
+      expect(out).toEqual({ id: 1 });
+    }
+  });
+
+  test('neither does the union of an `any` and an `own` grant, or of inherited ones', () => {
+    const own = new AccessControl();
+    own.grant('u').readAny('user', ['*', '!meta']);
+    own.grant('u').readOwn('user', ['meta.profile', '!meta.profile.ssn']);
+    const inherited = new AccessControl();
+    inherited.grant('a').readAny('user', ['*', '!meta']);
+    inherited.grant('u').extend('a').readAny('user', ['meta.profile', '!meta.profile.ssn']);
+    for (const ac of [own, inherited]) {
+      expect(JSON.stringify(ac.can('u').readOwn('user').filter(user()))).not.toContain('ssn');
+    }
+  });
+
+  test('a union keeps what only one of the lists holds', () => {
+    const union = (a: string[], b: string[], data: object) => {
+      const ac = new AccessControl();
+      ac.grant('r1').readAny('x', a).grant('r2').readAny('x', b);
+      return ac.can(['r1', 'r2']).readAny('x').filter(data);
+    };
+    const data = () => ({ a: { x: 1, y: 2 }, b: { x: 3, y: 4 } });
+    expect(union(['*', '!a.x'], ['a'], data())).toEqual(data());
+    expect(union(['*', '!a'], ['a.x'], data())).toEqual({ a: { x: 1 }, b: { x: 3, y: 4 } });
+    expect(union(['*', '!*.x'], ['a'], data())).toEqual({ a: { x: 1, y: 2 }, b: { y: 4 } });
+    expect(union(['*', '!a'], ['*', '!b'], data())).toEqual(data());
+    expect(union(['*', '!a'], ['*', '!a.x'], data())).toEqual({
+      a: { y: 2 },
+      b: { x: 3, y: 4 }
+    });
+    expect(union(['*', '!a'], [], data())).toEqual({ b: { x: 3, y: 4 } });
+    expect(union([], ['*', '!a'], data())).toEqual({ b: { x: 3, y: 4 } });
+  });
+
+  test('wildcards at every level do not make a check explode', () => {
+    const deny = Array.from({ length: 10 }, (_, i) => ['a', 'b'].map((k) => '*.'.repeat(i) + k));
+    const ac = new AccessControl();
+    ac.grant('u').readAny('x').deny('u').readAny('x', deny.flat());
+    const start = performance.now();
+    expect(ac.can('u').readAny('x').attributes).toEqual(['*', ...deny.flat().map((d) => `!${d}`)]);
+    expect(performance.now() - start).toBeLessThan(1000);
+  });
+
+  test('overlapping wildcards are spelled out, so that the list can be read', () => {
+    const ac = new AccessControl();
+    ac.grant('u').readAny('x', ['*.*.c.x', '*.b.*.x']).deny('u').readAny('x', ['z']);
+    const of = (k: string) => ({ [k]: { b: { c: { x: 1 } } } });
+    expect(
+      ac
+        .can('u')
+        .readAny('x')
+        .filter({ ...of('a'), ...of('z') })
+    ).toEqual({
+      ...of('a'),
+      z: { b: { c: {} } }
+    });
+  });
+
+  test('a list that can not be read fails the check, and tryCan() denies', () => {
+    const ac = new AccessControl();
+    ac.grant('u').readAny('x', ['*.a', 'a']).deny('u').readAny('x', ['a.*.c']);
+    expect(() => ac.can('u').readAny('x')).toThrow();
+    expect(ac.tryCan('u').readAny('x').granted).toBe(false);
+    // attributes for array data against ones for an object
+    const mixed = new AccessControl();
+    mixed.grant('u').readAny('x').deny('u').readAny('x', ['[0]']);
+    mixed.grant('v').readAny('x', ['[*].id']).deny('v').readAny('x', ['id']);
+    for (const role of ['u', 'v']) {
+      expect(() => mixed.can(role).readAny('x')).toThrow('Integrity failed');
+      expect(mixed.tryCan(role).readAny('x').granted).toBe(false);
+    }
+  });
+});
+
 describe('Adversarial: `deny any` and the cascade of an `any` grant into `own`', () => {
   const POLICY = { policy: { ownerField: 'ownerId' } };
   const theirs = { user: { id: 1 }, post: { ownerId: 2 } };

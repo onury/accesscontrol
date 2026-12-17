@@ -60,7 +60,8 @@ ac.can('moderator').readAny('post').attributes;   // ['*', '!secret']
 ```
 
 A negated attribute on a `deny` is an exception: what that rule leaves as it was.
-It never grants anything by itself.
+It never grants anything by itself. On its own it means "all but": `deny` with
+`['!title']` denies everything except `title`, so to deny `title` leave out the `!`.
 
 ```js
 ac.deny('moderator').readAny('post', ['meta.*', '!meta.tags']); // all of meta but its tags

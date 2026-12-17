@@ -12,6 +12,7 @@ import {
   ecode,
   filterAll,
   GROUP_SEPARATOR,
+  hasGrant,
   resolveAccess,
   resolveAccessAsync,
   toStringArray,
@@ -184,7 +185,7 @@ export class Permission {
    * `{ fn }` condition; use {@link Permission#grantedAsync} instead.
    */
   get granted(): boolean {
-    return Permission._hasGrant(this._resolvedSync());
+    return hasGrant(this._resolvedSync());
   }
 
   /**
@@ -227,7 +228,7 @@ export class Permission {
    * if (await ac.can('user', ctx).readAny('post').grantedAsync) { … }
    */
   get grantedAsync(): Promise<boolean> {
-    return this._resolveAsync().then((attrs) => Permission._hasGrant(attrs));
+    return this._resolveAsync().then((attrs) => hasGrant(attrs));
   }
 
   /**
@@ -239,11 +240,6 @@ export class Permission {
    */
   filter(data: UnknownObject | UnknownObject[]): UnknownObject | UnknownObject[] {
     return filterAll(data, this.attributes);
-  }
-
-  /** Whether an attribute set grants access (≥1 non-negated attribute). */
-  private static _hasGrant(attributes: string[]): boolean {
-    return attributes.length > 0 && attributes.some((attr) => attr.trim().slice(0, 1) !== '!');
   }
 
   /**
@@ -307,7 +303,7 @@ export class Permission {
         : undefined,
       action: parts[0],
       possession,
-      granted: Permission._hasGrant(attrs),
+      granted: hasGrant(attrs),
       attributes: attrs.concat(),
       reason: this._reason,
       context: this._options?.context

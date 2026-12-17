@@ -9,11 +9,13 @@ All notable changes to this project will be documented in this file. The format 
 - A `deny` now takes away every attribute it names, however the grant was written. It used to miss any attribute the grant named more narrowly: after `ac.grant('u').readAny('post', ['id', 'title'])`, a full `ac.deny('u').readAny('post')` changed nothing, and a deny of `['meta']` left a granted `meta.email` readable.
 - A `deny any` now also holds on an `own` check. An `any` grant satisfies an `own` check, but the `any` deny was left out of it: with `deleteAny` granted and then denied (on the role or on one that extends it), `deleteOwn` still came back granted, for anyone's record and without the ownership check. A denied field was likewise readable through `readOwn`. An explicit `own` grant is still left alone by a `deny any`, as documented.
 - A negated attribute on a `deny` no longer grants anything. `ac.deny('u').readAny('post', ['meta.*', '!meta.secret'])` gave `meta.secret` to a role that was only granted `['name']`. It's an exception: what that deny leaves as it was.
-- With `policy.ownerField`, a `null` user id no longer owns a record whose owner is `null`. Two `null` ids are a missing owner, so `strict.checks` (on by default) denies.
+- Combining lists no longer drops a nested negation. Checking `['r1', 'r2']`, where one role has `['*', '!meta']` and the other `['meta.profile', '!meta.profile.ssn']`, let `meta.profile.ssn` through; so did an `any` and an `own` grant, or an inherited one, with such lists. Where the two can't be put in one list that reads right, the result now holds less (here, none of `meta`).
+- With `policy.ownerField`, two blank ids (`null` or `''`) no longer match: a record without an owner isn't a guest's own. Ownership can't be verified then, so `strict.checks` (on by default) denies.
+- A `deny own` now applies when ownership can't be verified (no record, owner or user id in the context). With `strict.checks` on it used to be skipped, so `readAny` with `deny readOwn ['salary']` returned `salary` when the record was missing.
 - `permission.possession` is `'any'` only when an `any` grant still allows something after the denies.
 
 ### Security
-- The fixes above close four authorization bypasses in 3.0.0–3.1.5. A check may now be denied, or return fewer attributes, where a `deny` in your policy was silently not applied.
+- The fixes above close several authorization bypasses in 3.0.0–3.1.5. A check may now be denied, or return fewer attributes, where a `deny` in your policy was silently not applied.
 - **In one case a check allows more than before:** a deny that names exceptions (`['!title']`, or `['meta.*', '!meta.tags']` over a grant of `['meta']`) could deny the exceptions too. They are now left as granted. If you wrote `['!title']` on a deny to deny `title`, drop the `!`.
 
 ## 3.1.5 (2026-12-10)

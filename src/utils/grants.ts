@@ -1,5 +1,3 @@
-// dep modules
-import { NotationGlob } from 'notation';
 // own modules
 import { AccessControlError } from '../core/index.js';
 import { actions, ErrorCode, possessions } from '../enums/index.js';
@@ -18,7 +16,7 @@ import type {
   IResourceGrants,
   UnknownObject
 } from '../types/index.js';
-import { hasGrant, subtractAttributes } from './attributes.js';
+import { hasGrant, subtractAttributes, unionAttributes } from './attributes.js';
 import {
   assumeSchedules,
   compileCondition,
@@ -382,21 +380,22 @@ export function commitToGrants(
 }
 
 /**
- * Determines whether an `own`-possession rule applies for this check.
+ * Determines whether the requester owns the record; `undefined` when that can't
+ * be verified (record, owner or user id missing).
  *
- * Precedence: a custom `owner(ctx)` resolver wins (truthy ⇒ owned); otherwise
+ * Precedence: a custom `owner(ctx)` resolver wins (`true` ⇒ owned); otherwise
  * the `ownerField` convention compares `context.user.id` to
  * `context.<resource>[ownerField]`. With **no resolver configured**, ownership
- * is not enforced — the `own` rule applies as in v2 (option (b)). When a
- * resolver *is* configured but ownership can't be verified (record or owner
- * missing), `strict.checks` (default `true`) denies it. Two `null` ids are not a
- * match but a missing owner: an unowned record isn't a guest's own.
+ * is not enforced — an `own` rule applies as in v2 (option (b)).
  */
-function ownsRecord(ctx: UnknownObject, resource: string, options?: IResolveOptions): boolean {
+function ownsRecord(
+  ctx: UnknownObject,
+  resource: string,
+  options?: IResolveOptions
+): boolean | undefined {
   if (typeof options?.owner === 'function') return options.owner(ctx) === true;
   const ownerField = options?.ownerField;
   if (!ownerField) return true; // no resolver ⇒ no ownership gate (v2)
-  const strict = options?.strictChecks !== false; // default true
   // prototype-safe: only an own context property counts as the record (a
   // resource named like an inherited member must not read e.g. ctx.toString)
   const record = (Object.hasOwn(ctx, resource) ? ctx[resource] : undefined) as
@@ -405,8 +404,10 @@ function ownsRecord(ctx: UnknownObject, resource: string, options?: IResolveOpti
   const user = ctx.user as UnknownObject | undefined;
   const ownerId = record == null ? undefined : record[ownerField];
   const userId = user == null ? undefined : user.id;
-  if (ownerId === undefined || userId === undefined) return !strict; // unverifiable
-  if (ownerId === null && userId === null) return !strict; // unverifiable, too
+  if (ownerId === undefined || userId === undefined) return undefined;
+  // two blank ids are no match: an unowned record isn't a guest's own
+  const isBlank = (id: unknown) => id === null || id === '';
+  if (isBlank(ownerId) && isBlank(userId)) return undefined;
   return userId === ownerId;
 }
 
@@ -633,7 +634,9 @@ function newRoleRules(): RoleRules {
 /**
  * Collects a single (already condition-filtered) rule. An `any` rule applies to
  * both kinds of query, an `own` rule only to an `own` query for a record the
- * requester owns. Pure & sync.
+ * requester owns. When that can't be verified, `strict.checks` (default `true`)
+ * takes the safe side: an `own` grant is left out and an `own` deny applies.
+ * With it off, both apply. Pure & sync.
  */
 function applyRule(
   rule: IGrant,
@@ -646,17 +649,17 @@ function applyRule(
   const isOwn = rule.possession === 'own';
   if (isOwn) {
     if (s.possession === 'any') return;
-    if (!ownsRecord(ctx, s.resource, options)) {
-      flags.ownFail = true;
-      return;
-    }
+    const owned = ownsRecord(ctx, s.resource, options);
+    const unverified = owned === undefined && options?.strictChecks !== false;
+    if (owned === false || unverified) flags.ownFail = true;
+    if (owned === false || (unverified && rule.effect !== 'deny')) return;
   }
   if (rule.effect === 'deny') {
     (isOwn ? acc.denyOwn : acc.denyAny).push(rule.attributes);
   } else if (isOwn) {
-    acc.grantOwn = NotationGlob.union(acc.grantOwn, rule.attributes);
+    acc.grantOwn = unionAttributes(acc.grantOwn, rule.attributes);
   } else {
-    acc.grantAny = NotationGlob.union(acc.grantAny, rule.attributes);
+    acc.grantAny = unionAttributes(acc.grantAny, rule.attributes);
   }
 }
 
@@ -667,8 +670,8 @@ function applyRule(
  * `deny own` takes from everything an `own` query is given.
  */
 function netOfRole(acc: RoleRules, flags: ResolveFlags): string[] {
-  const any = [...acc.denyAny, ...acc.denyOwn].reduce(subtractAttributes, acc.grantAny);
-  const own = acc.denyOwn.reduce(subtractAttributes, acc.grantOwn);
+  const any = subtractAttributes(acc.grantAny, [...acc.denyAny, ...acc.denyOwn]);
+  const own = subtractAttributes(acc.grantOwn, acc.denyOwn);
   if (hasGrant(any)) flags.grantAny = true;
   return unionAll([any, own].filter(hasGrant));
 }
@@ -677,7 +680,7 @@ function netOfRole(acc: RoleRules, flags: ResolveFlags): string[] {
 function unionAll(sets: string[][]): string[] {
   if (sets.length === 0) return [];
   let attrs = sets[0];
-  for (let i = 1; i < sets.length; i++) attrs = NotationGlob.union(attrs, sets[i]);
+  for (let i = 1; i < sets.length; i++) attrs = unionAttributes(attrs, sets[i]);
   return attrs;
 }
 

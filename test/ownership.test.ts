@@ -104,21 +104,51 @@ describe('Test Suite: ownership (P4)', () => {
     expect(owns.granted).toBe(false);
   });
 
-  test('two null ids are a missing owner, not a match', () => {
+  test('two blank ids are a missing owner, not a match', () => {
     const check = (userId: unknown, ownerId: unknown, checks: boolean) => {
       const ac = new AccessControl({}, { policy: { ownerField: 'ownerId', strict: { checks } } });
       ac.grant('user').readOwn('order');
       return ac.can('user', { user: { id: userId }, order: { ownerId } }).readOwn('order');
     };
-    expect(check(null, null, true).granted).toBe(false);
-    expect(check(null, null, true).reason).toBe('ownership_failed');
+    for (const [userId, ownerId] of [
+      [null, null],
+      ['', ''],
+      [null, ''],
+      ['', null]
+    ]) {
+      expect(check(userId, ownerId, true).granted).toBe(false);
+      expect(check(userId, ownerId, true).reason).toBe('ownership_failed');
+    }
+    expect(check(0, 0, true).granted).toBe(true); // zero is an id
     // unverifiable, so `strict.checks: false` passes it, as it does a missing id
     expect(check(null, null, false).granted).toBe(true);
     expect(check(undefined, null, false).granted).toBe(true);
-    // one null id is a mismatch, in either mode
+    // one blank id is a mismatch, in either mode
     for (const checks of [true, false]) {
       expect(check(1, null, checks).granted).toBe(false);
       expect(check(null, 1, checks).granted).toBe(false);
     }
+  });
+
+  test('deny own applies when ownership can not be verified', () => {
+    for (const checks of [true, false]) {
+      const ac = new AccessControl({}, { policy: { ownerField: 'ownerId', strict: { checks } } });
+      ac.grant('hr').readAny('emp').deny('hr').readOwn('emp', ['salary']);
+      const attrs = (ctx: object) => ac.can('hr', ctx as any).readOwn('emp').attributes;
+      const user = { id: 1 };
+      expect(attrs({ user })).toEqual(['*', '!salary']); // no record
+      expect(attrs({ emp: { ownerId: 1 } })).toEqual(['*', '!salary']); // no user
+      expect(attrs({ user: { id: null }, emp: { ownerId: null } })).toEqual(['*', '!salary']);
+      expect(attrs({ user, emp: { ownerId: 1 } })).toEqual(['*', '!salary']); // their own
+      expect(attrs({ user, emp: { ownerId: 2 } })).toEqual(['*']); // someone else's
+    }
+    const ac = new AccessControl({}, { policy: { ownerField: 'ownerId' } });
+    ac.grant('hr').readAny('emp').deny('hr').readOwn('emp');
+    expect(ac.can('hr', { user: { id: 1 } }).readOwn('emp').granted).toBe(false);
+    expect(ac.can('hr', { user: { id: 1 } }).readOwn('emp').reason).toBe('ownership_failed');
+    // denied on a record they do own: ownership isn't what failed
+    const own = ac.can('hr', { user: { id: 1 }, emp: { ownerId: 1 } }).readOwn('emp');
+    expect(own.granted).toBe(false);
+    expect(own.reason).toBe('no_grant');
   });
 });

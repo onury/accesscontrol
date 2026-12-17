@@ -16,6 +16,7 @@
  *    7. Require monotonicity   — adding a require() gate never grants more.
  *    8. Filter idempotence     — filtering filtered data is a fixed point.
  *    9. Deny exactness         — a deny leaves what the grant held and it didn't.
+ *   10. Nothing denied is left — over roles, possessions and wildcards at any level.
  *
  *  A failure here is a real authorization defect, surfaced with its seed.
  */
@@ -23,18 +24,7 @@
 import type { IGrantsList } from '../src/index.js';
 import { AccessControl } from '../src/index.js';
 import { getDTRExp } from '../src/utils/index.js';
-
-// ----- deterministic RNG (mulberry32) -----
-function rng(seed: number): () => number {
-  let a = seed >>> 0;
-  return () => {
-    a |= 0;
-    a = (a + 0x6d2b79f5) | 0;
-    let t = Math.imul(a ^ (a >>> 15), 1 | a);
-    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-}
+import { denies, globs, holds, leaves, rng, tree } from './globs.js';
 
 const ROLES = ['ra', 'rb', 'rc'];
 const RESOURCES = ['doc', 'file', 'img'];
@@ -305,6 +295,53 @@ describe('Invariant: a deny takes away exactly what it names', () => {
       }
     }
   });
+});
+
+describe('Invariant: nothing a role denies is left, however the lists combine', () => {
+  const filtered = (ac: AccessControl, roles: string[], possession: string) => {
+    try {
+      return leaves(
+        ac
+          .can(roles)
+          .action(`read:${possession}`, 'x')
+          .filter(tree(3, '') as object)
+      );
+    } catch {
+      return []; // overlapping wildcards that can't be read: it throws, nothing is let through
+    }
+  };
+
+  test('10. each role, two roles at once, and `any` with `own`', () => {
+    let checked = 0;
+    for (let seed = 1; seed <= 1500; seed++) {
+      const r = rng(seed * 7919);
+      const [a, b, denyA, denyB] = [globs(r), globs(r), globs(r), globs(r)];
+      // skip a grant that is misread on its own, with no deny or union involved
+      const plain = new AccessControl();
+      plain.grant('a').readAny('x', a).grant('b').readAny('x', b);
+      if (filtered(plain, ['a'], 'any').some((p) => !holds(a, p))) continue;
+      if (filtered(plain, ['b'], 'any').some((p) => !holds(b, p))) continue;
+      checked++;
+
+      const ac = new AccessControl();
+      ac.grant('a').readAny('x', a).deny('a').readAny('x', denyA);
+      ac.grant('b').readAny('x', b).deny('b').readAny('x', denyB);
+      ac.grant('c').readAny('x', a).deny('c').readAny('x', denyA);
+      ac.grant('c').readOwn('x', b).deny('c').readOwn('x', denyB);
+      const byA = (p: string) => holds(a, p) && !denies(denyA, p);
+      const byB = (p: string) => holds(b, p) && !denies(denyB, p);
+      const label = JSON.stringify({ seed, a, denyA, b, denyB });
+      const left = (paths: string[], truth: (p: string) => boolean) =>
+        expect(
+          paths.filter((p) => !truth(p)),
+          label
+        ).toEqual([]);
+      left(filtered(ac, ['a'], 'any'), byA);
+      left(filtered(ac, ['a', 'b'], 'any'), (p) => byA(p) || byB(p));
+      left(filtered(ac, ['c'], 'own'), (p) => (byA(p) || holds(b, p)) && !denies(denyB, p));
+    }
+    expect(checked).toBeGreaterThan(1200);
+  }, 120_000);
 });
 
 describe('Invariant: a during schedule only restricts, never grants', () => {

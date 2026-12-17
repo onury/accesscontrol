@@ -57,7 +57,9 @@ ac.can('admin', { user, order }).updateOwn('order').granted; // true
 
 With a resolver configured but the record (or owner) missing from the context,
 the check is **denied** under the default `strict.checks: true` — fail closed. The
-same goes when both ids are `null`: a record without an owner isn't a guest's own.
+same goes when both ids are blank (`null` or `''`): a record without an owner
+isn't a guest's own. A `deny own` rule applies in that case, so nothing it takes
+away comes back for want of a record.
 
 :::caution[Always load the record for `own` checks]
 ```js
