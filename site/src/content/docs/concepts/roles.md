@@ -59,10 +59,18 @@ ac.deny('moderator').readAny('post', ['secret']); // carve a field back
 ac.can('moderator').readAny('post').attributes;   // ['*', '!secret']
 ```
 
-:::note[Deny does not cascade across possession]
-A `deny('x').createAny('post')` does **not** remove `create:own` — denies are
-possession‑specific. Grants, on the other hand, cascade: an `any` grant also
-satisfies an `own` check.
+A negated attribute on a `deny` is an exception: what that rule leaves as it was.
+It never grants anything by itself.
+
+```js
+ac.deny('moderator').readAny('post', ['meta.*', '!meta.tags']); // all of meta but its tags
+```
+
+:::note[Deny and possession]
+An `any` grant also satisfies an `own` check, and a `deny any` takes from both.
+What it leaves alone is an explicit `own` grant: after
+`deny('x').createAny('post')`, a granted `create:own` still stands. To take
+that away as well, `deny` the `own` action.
 :::
 
 ## Introspection

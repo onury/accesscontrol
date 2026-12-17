@@ -7,7 +7,10 @@ import type { ConditionJSON } from './ICondition.js';
  * so a resource's action maps to an **array** of these.
  */
 export interface IGrant {
-  /** Allowed attributes in glob notation, e.g. `['*', '!password']`. */
+  /**
+   * Attributes in glob notation, e.g. `['*', '!password']`: allowed by a grant,
+   * taken away by a deny. A negated one on a deny is an exception, left as it is.
+   */
   attributes: string[];
   /**
    * Ownership scope. Omitted ⇒ `'any'` (no ownership gate). `'own'` is

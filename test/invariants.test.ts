@@ -15,6 +15,7 @@
  *    6. Deny monotonicity      — adding a deny rule never grants more.
  *    7. Require monotonicity   — adding a require() gate never grants more.
  *    8. Filter idempotence     — filtering filtered data is a fixed point.
+ *    9. Deny exactness         — a deny leaves what the grant held and it didn't.
  *
  *  A failure here is a real authorization defect, surfaced with its seed.
  */
@@ -246,6 +247,60 @@ describe('Invariants (seeded fuzz, 400 models)', () => {
           const once = perm.filter(PROBE());
           const twice = perm.filter(once);
           expect(twice).toEqual(once);
+        }
+      }
+    }
+  });
+});
+
+describe('Invariant: a deny takes away exactly what it names', () => {
+  const FLAT = ['a', 'b', 'c'];
+  const NESTED = [...FLAT, 'a.a', 'a.b', 'b.a', 'c.b', '*.a', '*.b', 'a.*', 'a.c'];
+  const flatData = () => ({ a: 'a', b: 'b', c: 'c' });
+  const nestedData = () => ({
+    a: { a: 'aa', b: 'ab', c: 'ac' },
+    b: { a: 'ba', b: 'bb', c: 'bc' },
+    c: { a: 'ca', b: 'cb', c: 'cc' }
+  });
+
+  function globs(r: () => number, from: string[]): string[] {
+    if (r() < 0.2) return ['*'];
+    return Array.from({ length: 1 + ((r() * 3) | 0) }, () => {
+      return (r() < 0.3 ? '!' : '') + pick(r, from);
+    });
+  }
+  /** The leaf values left of the data (each is unique). */
+  function leaves(value: unknown): string[] {
+    return typeof value === 'object' && value !== null
+      ? Object.values(value).flatMap(leaves)
+      : [String(value)];
+  }
+  const kept = (attrs: string[], data: object) => {
+    const ac = new AccessControl();
+    ac.grant('u').readAny('x', attrs);
+    return leaves(ac.can('u').readAny('x').filter(data));
+  };
+
+  test('9. allowed minus denied, whatever the two lists', () => {
+    for (const seed of SEEDS) {
+      const r = rng(seed ^ 0x51ed270b);
+      for (const [from, data] of [
+        [FLAT, flatData],
+        [NESTED, nestedData]
+      ] as const) {
+        const allow = globs(r, [...from]);
+        // an attribute both denied and excepted is denied; leave the exception out
+        const deny = globs(r, [...from]).filter((a, _i, all) => !all.includes(a.slice(1)));
+        const ac = new AccessControl();
+        ac.grant('u').readAny('x', allow).readOwn('y', ['id']);
+        ac.deny('u').readAny('x', deny);
+        const denied = kept(deny, data());
+        const expected = kept(allow, data()).filter((leaf) => !denied.includes(leaf));
+        const label = JSON.stringify({ seed, allow, deny });
+        for (const p of [ac.can('u').readAny('x'), ac.can('u').readOwn('x')]) {
+          const left = leaves(p.filter(data()));
+          if (from === FLAT) expect(left.sort(), label).toEqual(expected.sort());
+          else expect(subset(left, expected), label).toBe(true);
         }
       }
     }

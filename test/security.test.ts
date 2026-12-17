@@ -466,3 +466,141 @@ describe('Security: a deferred decision stays bound to the query that made it', 
     expect(await del.grantedAsync).toBe(false);
   });
 });
+
+describe('Adversarial: a deny takes away exactly what it names', () => {
+  /** The attributes left for `readAny` after one grant and one deny. */
+  const net = (allow: string[], deny?: string[]) => {
+    const ac = new AccessControl();
+    ac.grant('u').readAny('post', allow).deny('u').readAny('post', deny);
+    return ac.can('u').readAny('post');
+  };
+
+  test('a deny of everything revokes a grant of named attributes', () => {
+    for (const deny of [undefined, ['*']]) {
+      const p = net(['id', 'title', 'meta.a'], deny);
+      expect(p.granted).toBe(false);
+      expect(p.attributes).toEqual([]);
+      expect(p.reason).toBe('no_grant');
+    }
+    // ... and one on array data, whose root wildcard is `[*]`
+    expect(net(['[*].id'], ['[*]']).granted).toBe(false);
+    expect(net(['[*].id'], ['*']).granted).toBe(false);
+  });
+
+  test('a deny reaches the narrower attributes a grant names under it', () => {
+    expect(net(['id', 'meta.a'], ['meta']).attributes).toEqual(['id']);
+    expect(net(['id', 'meta.a'], ['meta.*']).attributes).toEqual(['id']);
+    expect(net(['id', 'meta.a'], ['*.a']).filter({ id: 1, meta: { a: 1 } })).toEqual({ id: 1 });
+    expect(net(['items[0].id'], ['items[*]']).granted).toBe(false);
+    expect(net(['meta["x-y"].a'], ['meta["x-y"]']).granted).toBe(false);
+  });
+
+  test('a deny and a grant that only overlap: the overlap goes', () => {
+    const data = () => ({ meta: { a: 1, b: 2 }, info: { a: 3, b: 4 } });
+    expect(net(['*.a'], ['meta']).filter(data())).toEqual({ meta: {}, info: { a: 3 } });
+    expect(net(['meta'], ['*.a']).filter(data())).toEqual({ meta: { b: 2 } });
+    expect(net(['*.a', '*.b'], ['meta']).filter(data())).toEqual({
+      meta: {},
+      info: { a: 3, b: 4 }
+    });
+  });
+
+  test('a negated attribute on a deny is an exception, never a grant', () => {
+    const data = () => ({ name: 1, secret: 2, meta: { a: 3, secret: 4 } });
+    // never granted, so the exception has nothing to leave alone
+    expect(net(['name'], ['meta.*', '!meta.secret']).attributes).toEqual(['name']);
+    expect(net(['name'], ['!secret']).granted).toBe(false);
+    expect(net(['*', '!meta'], ['meta', '!meta.secret']).filter(data())).toEqual({
+      name: 1,
+      secret: 2
+    });
+    // granted, so the deny leaves it as it was
+    expect(net(['*'], ['meta.*', '!meta.secret']).filter(data())).toEqual({
+      name: 1,
+      secret: 2,
+      meta: { secret: 4 }
+    });
+    expect(net(['*'], ['!secret']).filter(data())).toEqual({ secret: 2 });
+    expect(net(['*'], [' !secret ']).filter(data())).toEqual({ secret: 2 });
+  });
+
+  test('an exception for the contents is one for the whole; also denied, it is dropped', () => {
+    const data = () => ({ name: 1, meta: { a: 2 } });
+    expect(net(['*'], ['*', '!meta.*']).filter(data())).toEqual({ meta: { a: 2 } });
+    expect(net(['*'], ['meta', '!meta']).filter(data())).toEqual({ name: 1 });
+    expect(net(['*'], ['meta', '!meta.*']).filter(data())).toEqual({ name: 1 });
+  });
+
+  test('an exception on one deny rule does not soften another', () => {
+    const ac = new AccessControl();
+    ac.grant('u').readAny('post').deny('u').readAny('post', ['meta.*', '!meta.secret']);
+    ac.grant('v').extend('u').deny('v').readAny('post', ['meta.secret']);
+    const p = ac.can('v').readAny('post');
+    expect(p.filter({ id: 1, meta: { a: 1, secret: 2 } })).toEqual({ id: 1 });
+  });
+
+  test('a deny inside a re-allowed wildcard holds (fails closed)', () => {
+    // allowed: all but `a`, though `a.*.c` is; denied: `a.b`
+    const p = net(['*', '!a', 'a.*.c'], ['a.b']);
+    const out = p.filter({ id: 1, a: { b: { c: 'denied' }, x: { c: 'ok', d: 'no' } } }) as any;
+    expect(out.id).toBe(1);
+    expect(JSON.stringify(out)).not.toContain('denied');
+    expect(JSON.stringify(out)).not.toContain('no');
+  });
+});
+
+describe('Adversarial: `deny any` and the cascade of an `any` grant into `own`', () => {
+  const POLICY = { policy: { ownerField: 'ownerId' } };
+  const theirs = { user: { id: 1 }, post: { ownerId: 2 } };
+  const mine = { user: { id: 1 }, post: { ownerId: 1 } };
+
+  test('an `any` grant revoked by a child role does not come back as `own`', async () => {
+    const ac = new AccessControl({}, POLICY);
+    ac.grant('user')
+      .deleteAny('post')
+      .grant('trainee')
+      .extend('user')
+      .deny('trainee')
+      .deleteAny('post');
+    for (const ctx of [theirs, mine]) {
+      const p = ac.can('trainee', ctx).deleteOwn('post');
+      expect(p.granted).toBe(false);
+      expect(p.possession).toBe('own');
+      expect(p.reason).toBe('no_grant');
+      expect(await ac.can('trainee', ctx).deleteOwn('post').grantedAsync).toBe(false);
+      const query = { role: 'trainee', resource: 'post', action: 'delete:own', context: ctx };
+      expect((await ac.checkAsync(query)).granted).toBe(false);
+    }
+    expect(ac.can('user', theirs).deleteOwn('post').granted).toBe(true);
+  });
+
+  test('a field denied on `any` is stripped from an `own` read of the same grant', () => {
+    const ac = new AccessControl();
+    ac.grant('u').readAny('post').deny('u').readAny('post', ['secret']);
+    expect(ac.can('u').readOwn('post').filter({ id: 1, secret: 2 })).toEqual({ id: 1 });
+  });
+
+  test('an explicit `own` grant is still left alone by a `deny any`', () => {
+    const ac = new AccessControl({}, POLICY);
+    ac.grant('u').readAny('post').readOwn('post', ['title']).deny('u').readAny('post');
+    const p = ac.can('u', mine).readOwn('post');
+    expect(p.attributes).toEqual(['title']);
+    expect(p.possession).toBe('own');
+    expect(ac.can('u', theirs).readOwn('post').granted).toBe(false);
+    expect(ac.can('u', theirs).readOwn('post').reason).toBe('ownership_failed');
+  });
+
+  test('`deny own` takes from both the `own` grant and the cascading `any` grant', () => {
+    const ac = new AccessControl({}, POLICY);
+    ac.grant('u')
+      .readAny('post', ['a', 'x'])
+      .readOwn('post', ['b', 'x'])
+      .deny('u')
+      .readOwn('post', ['x']);
+    expect([...ac.can('u', mine).readOwn('post').attributes].sort()).toEqual(['a', 'b']);
+    expect(ac.can('u', mine).readOwn('post').possession).toBe('any');
+    // neither the deny nor the grant on `own` reaches someone else's record, or `any`
+    expect([...ac.can('u', theirs).readOwn('post').attributes].sort()).toEqual(['a', 'x']);
+    expect([...ac.can('u', mine).readAny('post').attributes].sort()).toEqual(['a', 'x']);
+  });
+});

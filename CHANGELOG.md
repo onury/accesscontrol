@@ -3,6 +3,19 @@
 All notable changes to this project will be documented in this file. The format is based on [Keep a Changelog](http://keepachangelog.com/en/1.0.0/) and this project adheres to [Semantic Versioning](http://semver.org).
 
 
+## Unreleased
+
+### Fixed
+- A `deny` now takes away every attribute it names, however the grant was written. It used to miss any attribute the grant named more narrowly: after `ac.grant('u').readAny('post', ['id', 'title'])`, a full `ac.deny('u').readAny('post')` changed nothing, and a deny of `['meta']` left a granted `meta.email` readable.
+- A `deny any` now also holds on an `own` check. An `any` grant satisfies an `own` check, but the `any` deny was left out of it: with `deleteAny` granted and then denied (on the role or on one that extends it), `deleteOwn` still came back granted, for anyone's record and without the ownership check. A denied field was likewise readable through `readOwn`. An explicit `own` grant is still left alone by a `deny any`, as documented.
+- A negated attribute on a `deny` no longer grants anything. `ac.deny('u').readAny('post', ['meta.*', '!meta.secret'])` gave `meta.secret` to a role that was only granted `['name']`. It's an exception: what that deny leaves as it was.
+- With `policy.ownerField`, a `null` user id no longer owns a record whose owner is `null`. Two `null` ids are a missing owner, so `strict.checks` (on by default) denies.
+- `permission.possession` is `'any'` only when an `any` grant still allows something after the denies.
+
+### Security
+- The fixes above close four authorization bypasses in 3.0.0–3.1.5. A check may now be denied, or return fewer attributes, where a `deny` in your policy was silently not applied.
+- **In one case a check allows more than before:** a deny that names exceptions (`['!title']`, or `['meta.*', '!meta.tags']` over a grant of `['meta']`) could deny the exceptions too. They are now left as granted. If you wrote `['!title']` on a deny to deny `title`, drop the `!`.
+
 ## 3.1.5 (2026-12-10)
 
 ### Fixed

@@ -18,6 +18,7 @@ import type {
   IResourceGrants,
   UnknownObject
 } from '../types/index.js';
+import { hasGrant, subtractAttributes } from './attributes.js';
 import {
   assumeSchedules,
   compileCondition,
@@ -381,20 +382,6 @@ export function commitToGrants(
 }
 
 /**
- * Subtracts denied attributes from allowed ones (deny-overrides) using
- * glob-aware negation + normalization. e.g. allow `['*']` minus deny `['x']`
- * → `['*','!x']`; allow `['*']` minus deny `['*']` → `[]`. Inputs are assumed
- * already unioned (see {@link getUnionAttrsOfRoles}).
- */
-function subtractAttributes(allowed: string[], denied: string[]): string[] {
-  if (allowed.length === 0) return [];
-  if (denied.length === 0) return allowed;
-  /* istanbul ignore next -- denied lists here are plain (un-negated) attributes */
-  const negated = denied.map((a: string) => (a.startsWith('!') ? a.slice(1) : '!' + a));
-  return NotationGlob.normalize(allowed.concat(negated));
-}
-
-/**
  * Determines whether an `own`-possession rule applies for this check.
  *
  * Precedence: a custom `owner(ctx)` resolver wins (truthy ⇒ owned); otherwise
@@ -402,7 +389,8 @@ function subtractAttributes(allowed: string[], denied: string[]): string[] {
  * `context.<resource>[ownerField]`. With **no resolver configured**, ownership
  * is not enforced — the `own` rule applies as in v2 (option (b)). When a
  * resolver *is* configured but ownership can't be verified (record or owner
- * missing), `strict.checks` (default `true`) denies it.
+ * missing), `strict.checks` (default `true`) denies it. Two `null` ids are not a
+ * match but a missing owner: an unowned record isn't a guest's own.
  */
 function ownsRecord(ctx: UnknownObject, resource: string, options?: IResolveOptions): boolean {
   if (typeof options?.owner === 'function') return options.owner(ctx) === true;
@@ -418,6 +406,7 @@ function ownsRecord(ctx: UnknownObject, resource: string, options?: IResolveOpti
   const ownerId = record == null ? undefined : record[ownerField];
   const userId = user == null ? undefined : user.id;
   if (ownerId === undefined || userId === undefined) return !strict; // unverifiable
+  if (ownerId === null && userId === null) return !strict; // unverifiable, too
   return userId === ownerId;
 }
 
@@ -620,51 +609,76 @@ interface ResolveFlags {
   schedFail: boolean;
   /** An `own` rule was skipped because ownership wasn't verified. */
   ownFail: boolean;
-  /** A grant rule with `any` possession contributed to the allowed set. */
+  /** An `any` grant still allows something once the denies are subtracted. */
   grantAny: boolean;
 }
 
 /**
- * Folds a single (already condition-filtered) rule into the allow/deny
- * accumulator: possession cascade for grants (`any` ⊇ `own`), strict possession
- * match for denies, and the `own` ownership gate. Pure & sync.
+ * The applicable rules of one queried role (its whole chain), by possession.
+ * Grants are unioned; each deny rule keeps its own list, since a negated
+ * attribute in it is an exception to that rule only.
+ */
+interface RoleRules {
+  grantAny: string[];
+  grantOwn: string[];
+  denyAny: string[][];
+  denyOwn: string[][];
+}
+
+/** Creates an empty {@link RoleRules} accumulator. */
+function newRoleRules(): RoleRules {
+  return { grantAny: [], grantOwn: [], denyAny: [], denyOwn: [] };
+}
+
+/**
+ * Collects a single (already condition-filtered) rule. An `any` rule applies to
+ * both kinds of query, an `own` rule only to an `own` query for a record the
+ * requester owns. Pure & sync.
  */
 function applyRule(
   rule: IGrant,
   s: ResolutionScope,
   ctx: UnknownObject,
   options: IResolveOptions | undefined,
-  acc: { allowed: string[]; denied: string[] },
+  acc: RoleRules,
   flags: ResolveFlags
 ): void {
-  /* istanbul ignore next -- defensive: stored rules always have a possession */
-  const rPoss = rule.possession ?? 'any';
-  if (s.possession === 'own' && rPoss === 'own' && !ownsRecord(ctx, s.resource, options)) {
-    flags.ownFail = true;
-    return;
-  }
-  if (rule.effect === 'deny') {
-    if (rPoss === s.possession) acc.denied = NotationGlob.union(acc.denied, rule.attributes);
-  } else {
-    const applies = s.possession === 'any' ? rPoss === 'any' : true;
-    if (applies) {
-      acc.allowed = NotationGlob.union(acc.allowed, rule.attributes);
-      if (rPoss === 'any') flags.grantAny = true;
+  const isOwn = rule.possession === 'own';
+  if (isOwn) {
+    if (s.possession === 'any') return;
+    if (!ownsRecord(ctx, s.resource, options)) {
+      flags.ownFail = true;
+      return;
     }
   }
+  if (rule.effect === 'deny') {
+    (isOwn ? acc.denyOwn : acc.denyAny).push(rule.attributes);
+  } else if (isOwn) {
+    acc.grantOwn = NotationGlob.union(acc.grantOwn, rule.attributes);
+  } else {
+    acc.grantAny = NotationGlob.union(acc.grantAny, rule.attributes);
+  }
 }
 
-/** Unions the per-role attribute results into the final effective set. */
-function unionPerRole(perRole: string[][]): string[] {
-  if (perRole.length === 0) return [];
-  let attrs = perRole[0];
-  for (let i = 1; i < perRole.length; i++) attrs = NotationGlob.union(attrs, perRole[i]);
+/**
+ * Nets one role's grants against its denies. A deny takes from the grants its
+ * possession reaches: `deny any` from what `any` grants give, on an `own` query
+ * too, where those grants cascade; an explicit `own` grant is left to it.
+ * `deny own` takes from everything an `own` query is given.
+ */
+function netOfRole(acc: RoleRules, flags: ResolveFlags): string[] {
+  const any = [...acc.denyAny, ...acc.denyOwn].reduce(subtractAttributes, acc.grantAny);
+  const own = acc.denyOwn.reduce(subtractAttributes, acc.grantOwn);
+  if (hasGrant(any)) flags.grantAny = true;
+  return unionAll([any, own].filter(hasGrant));
+}
+
+/** Unions attribute sets that are already net of their denies. */
+function unionAll(sets: string[][]): string[] {
+  if (sets.length === 0) return [];
+  let attrs = sets[0];
+  for (let i = 1; i < sets.length; i++) attrs = NotationGlob.union(attrs, sets[i]);
   return attrs;
-}
-
-/** Whether an attribute set grants access (≥1 non-negated attribute). */
-function hasGrant(attributes: string[]): boolean {
-  return attributes.length > 0 && attributes.some((a) => a.trim().slice(0, 1) !== '!');
 }
 
 /** Derives the denial reason from the final attributes + diagnostic flags. */
@@ -758,8 +772,9 @@ export interface ResolveResult {
  * — synchronous.
  *
  * Per queried role chain: union granted attributes, subtract denied attributes
- * (deny-overrides). Grants cascade across possession (`any` ⊇ `own`); denies do
- * not. Finally, union the per-chain results across all queried roles.
+ * (deny-overrides). Grants cascade across possession (`any` ⊇ `own`), net of the
+ * `any` denies; a `deny any` leaves an explicit `own` grant alone. Finally, union
+ * the per-chain results across all queried roles.
  *
  * A rule whose `condition` fails for the check context is dropped from the
  * applicability set. An `own`-possession rule additionally requires
@@ -802,7 +817,7 @@ export function resolveAccess(
   for (const qr of s.queriedRoles) {
     const r = collectRoleResolution(qr, grants, s);
     if (!r) continue;
-    const acc = { allowed: [] as string[], denied: [] as string[] };
+    const acc = newRoleRules();
     for (const roleName of r.flat) {
       for (const resKey of s.resourceKeys) {
         const rules = (grants[roleName]?.[resKey] as IResourceGrants | undefined)?.[s.action];
@@ -827,9 +842,9 @@ export function resolveAccess(
         }
       }
     }
-    perRole.push(subtractAttributes(acc.allowed, acc.denied));
+    perRole.push(netOfRole(acc, flags));
   }
-  const attributes = unionPerRole(perRole);
+  const attributes = unionAll(perRole);
   return {
     attributes,
     reason: reasonFor(attributes, flags),
@@ -882,7 +897,7 @@ export async function resolveAccessAsync(
   for (const qr of s.queriedRoles) {
     const r = collectRoleResolution(qr, grants, s);
     if (!r) continue;
-    const acc = { allowed: [] as string[], denied: [] as string[] };
+    const acc = newRoleRules();
     for (const roleName of r.flat) {
       for (const resKey of s.resourceKeys) {
         const rules = (grants[roleName]?.[resKey] as IResourceGrants | undefined)?.[s.action];
@@ -910,9 +925,9 @@ export async function resolveAccessAsync(
         }
       }
     }
-    perRole.push(subtractAttributes(acc.allowed, acc.denied));
+    perRole.push(netOfRole(acc, flags));
   }
-  const attributes = unionPerRole(perRole);
+  const attributes = unionAll(perRole);
   return {
     attributes,
     reason: reasonFor(attributes, flags),

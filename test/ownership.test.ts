@@ -103,4 +103,22 @@ describe('Test Suite: ownership (P4)', () => {
     // owner ⇒ deny:own subtracts everything
     expect(owns.granted).toBe(false);
   });
+
+  test('two null ids are a missing owner, not a match', () => {
+    const check = (userId: unknown, ownerId: unknown, checks: boolean) => {
+      const ac = new AccessControl({}, { policy: { ownerField: 'ownerId', strict: { checks } } });
+      ac.grant('user').readOwn('order');
+      return ac.can('user', { user: { id: userId }, order: { ownerId } }).readOwn('order');
+    };
+    expect(check(null, null, true).granted).toBe(false);
+    expect(check(null, null, true).reason).toBe('ownership_failed');
+    // unverifiable, so `strict.checks: false` passes it, as it does a missing id
+    expect(check(null, null, false).granted).toBe(true);
+    expect(check(undefined, null, false).granted).toBe(true);
+    // one null id is a mismatch, in either mode
+    for (const checks of [true, false]) {
+      expect(check(1, null, checks).granted).toBe(false);
+      expect(check(null, 1, checks).granted).toBe(false);
+    }
+  });
 });

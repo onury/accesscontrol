@@ -21,7 +21,8 @@ export interface IAccessInfo {
    *  Defines the resource attributes which are granted or denied. Omitted, it
    *  defaults to `['*']`: every attribute, granted or denied. An explicit `[]`
    *  is kept on every authoring path: a grant of no attributes, or a deny of
-   *  none.
+   *  none. A negated attribute on a deny is an exception: the deny leaves it as
+   *  it is, and never grants it.
    */
   attributes?: string | string[];
   /**

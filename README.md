@@ -97,8 +97,9 @@ ac.deny('moderator').readAny('post', ['secret']);   // carve a field back
 ac.can('moderator').readAny('post').attributes;     // ['*', '!secret']
 ```
 
-`deny` does not cascade across possession: `deny create:any` still leaves
-`create:own`.
+`deny any` also takes from an `own` check what the `any` grant gave it, but leaves
+an explicit `own` grant alone: after `deny create:any`, a granted `create:own`
+still stands.
 
 ### Actions — CRUD and Custom
 

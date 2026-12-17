@@ -56,7 +56,8 @@ ac.can('admin', { user, order }).updateOwn('order').granted; // true
 ## When Ownership Can't Be Verified
 
 With a resolver configured but the record (or owner) missing from the context,
-the check is **denied** under the default `strict.checks: true` — fail closed.
+the check is **denied** under the default `strict.checks: true` — fail closed. The
+same goes when both ids are `null`: a record without an owner isn't a guest's own.
 
 :::caution[Always load the record for `own` checks]
 ```js
