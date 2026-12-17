@@ -13,5 +13,5 @@
     "!src/types/**"
   ],
   "htmlReporter": { "fileName": "test/mutation/mutation-report.html" },
-  "thresholds": { "high": 90, "low": 80, "break": 89 }
+  "thresholds": { "high": 90, "low": 80, "break": 90 }
 }
