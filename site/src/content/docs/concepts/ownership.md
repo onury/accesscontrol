@@ -75,6 +75,8 @@ two different users, and that counts as verified.
 
 A custom `owner()` is asked whatever is missing, so what it answers is up to you.
 When it doesn't answer, `strict.checks` makes no difference: the check is denied.
+It is asked once for each role of a check, and only if an `own` rule applies; every
+`own` grant and `own` deny of that role hears the same answer.
 
 :::caution[Always load the record for `own` checks]
 ```js
