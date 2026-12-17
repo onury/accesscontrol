@@ -61,6 +61,13 @@ export function eachRoleResource(
   });
 }
 
+/**
+ * Whether a condition is left out, or an empty column of a table. An empty list is not:
+ * it is no condition, which would make the rule unconditional.
+ */
+const isNoCondition = (value: unknown): boolean =>
+  value === undefined || value === null || (typeof value === 'string' && value.trim() === '');
+
 /** Whether a part of a rule is left out, or is empty as in a column of a table. */
 const isOmitted = (value: unknown): boolean =>
   value === undefined ||
@@ -104,7 +111,7 @@ function normalizeGrant(
 
   if (isDeny) grant.effect = 'deny';
 
-  if (!isOmitted(r.condition)) {
+  if (!isNoCondition(r.condition)) {
     grant.condition = compileCondition(
       r.condition as ConditionJSON,
       pathPrefix,
@@ -196,7 +203,9 @@ function inspectGrantsList(list: IGrantsList, pathPrefix: string, opts: INameOpt
   rows.forEach((item) => {
     if (isRule(item)) return;
     // it would be dropped, and the inheritance unconditional
-    if (!isOmitted(item.condition) || isDenyEffect(item.effect, opts)) {
+    const isDenied =
+      isDenyEffect(item.effect, opts) || isMarkedDenied((item as IAccessInfo).denied, opts);
+    if (!isNoCondition(item.condition) || isDenied) {
       throw new AccessControlError(
         'Invalid grants list. A row is either a rule or has "$extend", not both.',
         { code: ecode(opts.errorCodePrefix, ErrorCode.INVALID_GRANT) }
@@ -375,7 +384,7 @@ export function commitToGrants(
   const possession = ai.possession as 'own' | 'any';
   // Compile to canonical JSON up front so dedup (condKey) and storage compare
   // equivalent conditions consistently.
-  const condition = isOmitted(ai.condition)
+  const condition = isNoCondition(ai.condition)
     ? undefined
     : compileCondition(
         ai.condition as ConditionJSON,

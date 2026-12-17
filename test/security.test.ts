@@ -1170,7 +1170,12 @@ describe('Adversarial: what a policy is made of can not be changed or lost on th
   });
 
   test('a row with `$extend` can not also be a deny or have a condition', () => {
-    for (const part of [{ effect: 'deny' }, { condition: '$.x == 1' }]) {
+    for (const part of [
+      { effect: 'deny' },
+      { condition: '$.x == 1' },
+      { denied: true },
+      { denied: 1 }
+    ]) {
       const e = grab(list([row, { role: 'v', $extend: ['u'], ...part }]));
       expect(e.message).toContain('not both');
     }
@@ -1278,6 +1283,8 @@ describe('Adversarial: what a policy is made of can not be changed or lost on th
       '$.role != guest||$.x != 1',
       '$.role != guest and active == true',
       '$.role != guest or age >= 18',
+      '$.status == archived or deleted',
+      '$.status != a AND b',
       '$.role == admin || $.role == editor',
       '$.role != $.a $.b',
       '$.role != "a" "b"',
@@ -1367,8 +1374,27 @@ describe('Adversarial: what a policy is made of can not be changed or lost on th
     ]);
   });
 
+  test('an empty condition is never an unconditional rule', () => {
+    const row = { role: 'u', resource: 'p', action: 'read' };
+    for (const condition of [[], {}, [1, 2]] as any[]) {
+      const forms = [
+        () => new AccessControl().grant('u').where(condition).readAny('p'),
+        () => new AccessControl().grant({ ...row, condition }),
+        () => new AccessControl([{ ...row, condition }]),
+        () => new AccessControl({ u: { p: { read: [{ condition }] } } } as any)
+      ];
+      for (const form of forms) expect(grab(form).code).toBe('INVALID_CONDITION');
+    }
+    // an empty column of a table is none, as for any other column
+    for (const condition of ['', ' ', null]) {
+      expect(new AccessControl([{ ...row, condition } as any]).can('u').readAny('p').granted).toBe(
+        true
+      );
+    }
+  });
+
   test('where() refuses a missing condition, so a typo does not make a rule unconditional', () => {
-    for (const condition of [undefined, null] as any[]) {
+    for (const condition of [undefined, null, '', ' '] as any[]) {
       const e = grab(() => new AccessControl().grant('u').where(condition));
       expect(e.code).toBe('INVALID_CONDITION');
     }

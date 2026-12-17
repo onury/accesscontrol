@@ -683,12 +683,12 @@ export class AccessControl {
    * {@link AccessControl#snapshot} and the one-call way to rebuild a persisted
    * model (grants **and** gates **and** vocabulary).
    *
-   * It first {@link AccessControl#reset}s the instance, then re-applies each
-   * section through its normal **validated** path (`setGrants()` / `setup()` /
-   * `require()`), so the instance ends up **exactly equal** to the snapshot and a
-   * restored model is checked just like hand-written setup (reserved/gadget names
-   * rejected, charset enforced, conditions recompiled). It is not a raw
-   * `Object.assign` of internal state. If any of it fails, the instance is left as
+   * It builds the model aside, each section through its normal **validated** path
+   * (`setGrants()` / `setup()` / `require()`), and puts it in place when all of it is
+   * valid; so the instance ends up **exactly equal** to the snapshot, and a restored
+   * model is checked just like hand-written setup (reserved/gadget names rejected,
+   * charset enforced, conditions recompiled). It is not a raw `Object.assign` of
+   * internal state.
    * it was, gates included.
    *
    * @param snapshot - A snapshot from {@link AccessControl#snapshot}.

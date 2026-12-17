@@ -183,7 +183,8 @@ export class Access {
    *   .updateAny('order', ['*']);
    */
   where(condition: ConditionJSON): Access {
-    if (condition === undefined || condition === null) {
+    const isBlank = typeof condition === 'string' && condition.trim() === '';
+    if (condition === undefined || condition === null || isBlank) {
       throw new AccessControlError('Invalid condition, expected a string or an object.', {
         code: ecode(this._nameOpts.errorCodePrefix, ErrorCode.INVALID_CONDITION)
       });

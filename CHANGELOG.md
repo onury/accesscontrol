@@ -32,10 +32,10 @@ Load your stored policies in a test before you upgrade. What the library used to
 - An `$extend` that is neither a role nor an array: it was read as none.
 - A malformed possession, in a rule and in a check: `read:`, `read:own:x`, or an `action` of `read:own` with a `possession` of `any`. `tryCan()` denies these.
 - A condition that reads nothing from the context: `env != "dev"` instead of `$.env != "dev"` compared two texts, and always held. So did a comparison to a list (`$.role != [guest, banned]`; use `not in`) and an empty `and`; an empty `or` never did.
-- A string condition with more than one comparison: `$.role != "guest" && $.active == true` was read as a single one with a long literal, and always held. Use `{ and: [...] }`. A literal that has `&&`, `||` or a comparison operator in it, or a quote, a bracket or a path after its first word, now needs quotes around all of it. Also a condition object with more than one of `and`, `or`, `not` and `fn`: all but one were dropped.
+- A string condition with more than one comparison: `$.role != "guest" && $.active == true` was read as a single one with a long literal, and always held. Use `{ and: [...] }`. A literal that has `&&`, `||` or a comparison operator in it, the word `and` or `or`, or a quote, a bracket or a path after its first word, now needs quotes around all of it. Also a condition object with more than one of `and`, `or`, `not` and `fn`: all but one were dropped.
 - A function registered with `defineCondition()` that returns something truthy other than `true`. It was read as `false`, which skipped a deny.
 - A `policy.owner` that is not a function, and an empty `policy.ownerField`: ownership was not enforced at all.
-- `in` with anything but a list or a path to one, which never held; and `where()` without a condition, which made the rule unconditional.
+- `in` with anything but a list or a path to one, which never held; and `where()` without a condition, or an empty one (`''`, `[]`, `{}`) in any form, which made the rule unconditional. In a list row, an empty string is an empty column: no condition.
 - In `permission.filter()`: an array in an array of records, which came back unfiltered; and denying a property of a value that isn't plain data, such as an `Error`, a function or a `Map`. Deny all of it, or grant only the parts that are needed. (The entries of a `Map` or a `Set` are not properties, so they aren't filtered.)
 
 ### Security
