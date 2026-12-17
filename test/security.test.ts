@@ -550,6 +550,15 @@ describe('Adversarial: a deny takes away exactly what it names', () => {
     expect(ac.can('u').readAny('emp').attributes).toEqual(['id']);
   });
 
+  test('an attribute written in bracket notation is the same one', () => {
+    const data = () => ({ id: 1, meta: { ssn: 's', a: 1 } });
+    expect(net(['id', 'meta.ssn'], ['meta["ssn"]']).attributes).toEqual(['id']);
+    expect(net(['id', "meta['ssn']"], ['meta.ssn']).attributes).toEqual(['id']);
+    expect(net(['*', 'meta.ssn', '!meta["ssn"]'], ['id']).filter(data())).toEqual({
+      meta: { a: 1 }
+    });
+  });
+
   test('a grant that layers negations holds what it says', () => {
     const list = ['*', '!meta', 'meta.profile', '!meta.profile.ssn'];
     const ac = new AccessControl();
