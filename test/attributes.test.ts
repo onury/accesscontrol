@@ -2,30 +2,24 @@
  *  Test Suite: attribute-set utils (subtraction and union of attribute lists).
  */
 
+import { NotationGlob } from 'notation';
 import { AccessControl } from '../src/index.js';
-import { hasGrant, subtractAttributes, unionAttributes } from '../src/utils/index.js';
+import { hasGrant, subtractAttributes } from '../src/utils/index.js';
 import { denies, globs, holds, leaves, rng, tree } from './globs.js';
 
 /** The paths a list lets through, as `filter()` reads it. */
 const kept = (attributes: string[]) => leaves(AccessControl.filter(tree(3), attributes)).sort();
 const PATHS = leaves(tree(3));
 
-/** Runs `check` over random lists; a list that can't be read (it throws) is skipped. */
+/** Runs `check` over random lists, and counts the ones where it holds all it could. */
 function fuzz(seeds: number, check: (lists: string[][], label: string) => boolean) {
-  const count = { read: 0, exact: 0 };
+  let exact = 0;
   for (let seed = 1; seed <= seeds; seed++) {
     const r = rng(seed * 104729);
     const lists = [globs(r), globs(r), globs(r)];
-    try {
-      // a list misread on its own, before anything is combined, says nothing here
-      if (lists.some((l) => kept(l).some((p) => !holds(l, p)))) continue;
-      if (check(lists, JSON.stringify({ seed, lists }))) count.exact++;
-      count.read++;
-    } catch (e) {
-      if (!(e instanceof RangeError)) throw e;
-    }
+    if (check(lists, JSON.stringify({ seed, lists }))) exact++;
   }
-  return count;
+  return exact / seeds;
 }
 
 describe('Test Suite: attribute sets', () => {
@@ -36,7 +30,7 @@ describe('Test Suite: attribute sets', () => {
   });
 
   test('subtractAttributes() never leaves what a rule denies, and rarely less than it could', () => {
-    const { read, exact } = fuzz(700, ([allow, ...rules], label) => {
+    const exact = fuzz(700, ([allow, ...rules], label) => {
       const left = kept(subtractAttributes(allow, rules));
       const truth = PATHS.filter((p) => holds(allow, p) && !rules.some((d) => denies(d, p)));
       expect(
@@ -45,13 +39,12 @@ describe('Test Suite: attribute sets', () => {
       ).toEqual([]);
       return left.length === truth.length;
     });
-    expect(read).toBeGreaterThan(600);
-    expect(exact / read).toBeGreaterThan(0.98);
+    expect(exact).toBeGreaterThan(0.98);
   });
 
-  test('unionAttributes() never holds what neither list does, and rarely less than it could', () => {
-    const { read, exact } = fuzz(700, ([a, b], label) => {
-      const union = kept(unionAttributes(a, b));
+  test('the union of two lists never holds what neither list does, and rarely less than it could', () => {
+    const exact = fuzz(700, ([a, b], label) => {
+      const union = kept(NotationGlob.union(a, b));
       const truth = PATHS.filter((p) => holds(a, p) || holds(b, p));
       expect(
         union.filter((p) => !truth.includes(p)),
@@ -59,8 +52,7 @@ describe('Test Suite: attribute sets', () => {
       ).toEqual([]);
       return union.length === truth.length;
     });
-    expect(read).toBeGreaterThan(600);
-    expect(exact / read).toBeGreaterThan(0.9);
+    expect(exact).toBeGreaterThan(0.9);
   });
 
   test('lists for array data and for an object are not combined', () => {
@@ -68,11 +60,22 @@ describe('Test Suite: attribute sets', () => {
       () => subtractAttributes(['*'], [['[0]']]),
       () => subtractAttributes(['a', 'b'], [['a', '![0]']]),
       () => subtractAttributes(['[*].id'], [['id']]),
-      () => unionAttributes(['*', '!a'], ['[*].id'])
+      () => NotationGlob.union(['*', '!a'], ['[*].id'])
     ]) {
       expect(combine).toThrow('Integrity failed');
     }
     expect(subtractAttributes(['["0"].a'], [['b']])).toEqual(['["0"].a']); // a quoted key
+  });
+
+  test('what an exception leaves alone is read off the grant, in its order', () => {
+    const left = (allow: string[], exception: string) =>
+      subtractAttributes(allow, [['*', `!${exception}`]]);
+    expect(left(['*', '!a', 'a.b'], 'a.b')).toEqual(['a.b']); // more levels
+    expect(left(['*', '!a.b'], 'a.b')).toEqual([]);
+    expect(left(['*.*.x', '!a.b.*'], 'a.b.x')).toEqual([]); // fewer wildcards
+    expect(left(['!*.*.x', 'a.b'], 'a.b.x')).toEqual([]);
+    expect(left(['*', '!a.*', '*.x'], 'a.x')).toEqual(['a.x']); // a tie: not negated
+    expect(left(['[*]', '![*].*.x', '[0].y.*'], '[0].y.x')).toEqual([]);
   });
 
   test('lists come out in their shortest form', () => {
@@ -86,10 +89,10 @@ describe('Test Suite: attribute sets', () => {
     expect(subtractAttributes(['[*].a'], [['[*]'], ['[0].b']])).toEqual([]);
     expect(subtractAttributes(['*'], [['[*]']])).toEqual([]);
     expect(subtractAttributes(['["x-y"].a'], [['["x-y"].b']])).toEqual(['["x-y"].a']);
-    expect(unionAttributes(['*', '!a'], ['a'])).toEqual(['*']);
-    expect(unionAttributes(['*', '!a'], ['!b'])).toEqual(['*', '!a']);
-    expect(unionAttributes(['!b'], ['*', '!a'])).toEqual(['*', '!a']);
-    expect(unionAttributes(['!b'], ['!a'])).toEqual([]);
-    expect(unionAttributes(['a', 'b.x'], ['b', 'c'])).toEqual(['a', 'b', 'c']);
+    expect(NotationGlob.union(['*', '!a'], ['a'])).toEqual(['*']);
+    expect(NotationGlob.union(['*', '!a'], ['!b'])).toEqual(['*', '!a']);
+    expect(NotationGlob.union(['!b'], ['*', '!a'])).toEqual(['*', '!a']);
+    expect(NotationGlob.union(['!b'], ['!a'])).toEqual([]);
+    expect(NotationGlob.union(['a', 'b.x'], ['b', 'c'])).toEqual(['a', 'b', 'c']);
   });
 });

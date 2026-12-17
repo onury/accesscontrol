@@ -1,3 +1,5 @@
+// dep modules
+import { NotationGlob } from 'notation';
 // own modules
 import { AccessControlError } from '../core/index.js';
 import { actions, ErrorCode, possessions } from '../enums/index.js';
@@ -16,7 +18,7 @@ import type {
   IResourceGrants,
   UnknownObject
 } from '../types/index.js';
-import { hasGrant, subtractAttributes, unionAttributes } from './attributes.js';
+import { hasGrant, subtractAttributes } from './attributes.js';
 import {
   assumeSchedules,
   compileCondition,
@@ -358,19 +360,24 @@ export function commitToGrants(
 
       // Re-granting the same (possession + effect + condition) replaces its
       // attributes (last-write-wins). Rules with a different condition coexist
-      // as separate entries (multiple conditional rules per action).
+      // as separate entries (multiple conditional rules per action). Denies add
+      // up instead: a later one never gives back what an earlier one took. Each
+      // stays a rule of its own, as a negated attribute is an exception to its
+      // own rule only.
+      const attributes = toStringArray(ai.attributes);
       const existing = resItem[action].find(
         /* istanbul ignore next -- defensive `?? default`s: stored rules are normalized */
         (g: IGrant) =>
           (g.possession ?? 'any') === possession &&
           (g.effect ?? 'grant') === effect &&
-          (g.condition === undefined ? '' : JSON.stringify(g.condition)) === condKey
+          (g.condition === undefined ? '' : JSON.stringify(g.condition)) === condKey &&
+          (effect === 'grant' || JSON.stringify(g.attributes) === JSON.stringify(attributes))
       );
 
       if (existing) {
-        existing.attributes = toStringArray(ai.attributes);
+        existing.attributes = attributes;
       } else {
-        const grant: IGrant = { attributes: toStringArray(ai.attributes), possession };
+        const grant: IGrant = { attributes, possession };
         if (condition !== undefined) grant.condition = condition;
         if (effect === 'deny') grant.effect = 'deny';
         resItem[action].push(grant);
@@ -657,9 +664,9 @@ function applyRule(
   if (rule.effect === 'deny') {
     (isOwn ? acc.denyOwn : acc.denyAny).push(rule.attributes);
   } else if (isOwn) {
-    acc.grantOwn = unionAttributes(acc.grantOwn, rule.attributes);
+    acc.grantOwn = NotationGlob.union(acc.grantOwn, rule.attributes);
   } else {
-    acc.grantAny = unionAttributes(acc.grantAny, rule.attributes);
+    acc.grantAny = NotationGlob.union(acc.grantAny, rule.attributes);
   }
 }
 
@@ -680,7 +687,7 @@ function netOfRole(acc: RoleRules, flags: ResolveFlags): string[] {
 function unionAll(sets: string[][]): string[] {
   if (sets.length === 0) return [];
   let attrs = sets[0];
-  for (let i = 1; i < sets.length; i++) attrs = unionAttributes(attrs, sets[i]);
+  for (let i = 1; i < sets.length; i++) attrs = NotationGlob.union(attrs, sets[i]);
   return attrs;
 }
 

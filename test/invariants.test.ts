@@ -298,33 +298,18 @@ describe('Invariant: a deny takes away exactly what it names', () => {
 });
 
 describe('Invariant: nothing a role denies is left, however the lists combine', () => {
-  let unread = 0;
-  const filtered = (ac: AccessControl, roles: string[], possession: string) => {
-    try {
-      return leaves(
-        ac
-          .can(roles)
-          .action(`read:${possession}`, 'x')
-          .filter(tree(3, '') as object)
-      );
-    } catch {
-      unread++;
-      return []; // overlapping wildcards that can't be read: it throws, nothing is let through
-    }
-  };
+  const filtered = (ac: AccessControl, roles: string[], possession: string) =>
+    leaves(
+      ac
+        .can(roles)
+        .action(`read:${possession}`, 'x')
+        .filter(tree(3, '') as object)
+    );
 
   test('10. each role, two roles at once, and `any` with `own`', () => {
-    let checked = 0;
     for (let seed = 1; seed <= 1500; seed++) {
       const r = rng(seed * 7919);
       const [a, b, denyA, denyB] = [globs(r), globs(r), globs(r), globs(r)];
-      // skip a grant that is misread on its own, with no deny or union involved
-      const plain = new AccessControl();
-      plain.grant('a').readAny('x', a).grant('b').readAny('x', b);
-      if (filtered(plain, ['a'], 'any').some((p) => !holds(a, p))) continue;
-      if (filtered(plain, ['b'], 'any').some((p) => !holds(b, p))) continue;
-      checked++;
-
       const ac = new AccessControl();
       ac.grant('a').readAny('x', a).deny('a').readAny('x', denyA);
       ac.grant('b').readAny('x', b).deny('b').readAny('x', denyB);
@@ -342,8 +327,6 @@ describe('Invariant: nothing a role denies is left, however the lists combine', 
       left(filtered(ac, ['a', 'b'], 'any'), (p) => byA(p) || byB(p));
       left(filtered(ac, ['c'], 'own'), (p) => (byA(p) || holds(b, p)) && !denies(denyB, p));
     }
-    expect(checked).toBeGreaterThan(1200);
-    expect(unread).toBeLessThan(checked * 0.1); // of five checks for each
   }, 120_000);
 });
 

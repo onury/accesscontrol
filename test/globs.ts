@@ -33,14 +33,15 @@ const covers = (g: string, path: string) => {
   return notes.length <= keys.length && notes.every((n, i) => n === '*' || n === keys[i]);
 };
 
-/** Whether a grant's list holds the path: the most specific glob
- * decides, and the negated one of two that are equally specific. */
+/** Whether a grant's list holds the path: the glob with more
+ * levels decides, then the one with fewer wildcards, then the one that isn't
+ * negated; but the exact negated of a glob wins over it. */
 export function holds(list: string[], path: string): boolean {
   const rank = (g: string) =>
-    g.split('.').length * 100 - (g.includes('*') ? 10 : 0) + (g[0] === '!' ? 1 : 0);
-  const last = list
-    .map((g) => (g[0] === '!' ? g : trim(g)))
-    .filter((g) => covers(g.replace('!', ''), path))
+    g.split('.').length * 100 - (g.match(/\*/g) ?? []).length * 10 + (g[0] === '!' ? 0 : 1);
+  const trimmed = list.map((g) => (g[0] === '!' ? g : trim(g)));
+  const last = trimmed
+    .filter((g) => covers(g.replace('!', ''), path) && !trimmed.includes(`!${g}`))
     .sort((a, b) => rank(a) - rank(b))
     .pop();
   return last !== undefined && last[0] !== '!';

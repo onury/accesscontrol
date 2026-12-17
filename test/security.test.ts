@@ -531,6 +531,35 @@ describe('Adversarial: a deny takes away exactly what it names', () => {
     expect(net(['*'], ['meta', '!meta.*']).filter(data())).toEqual({ name: 1 });
   });
 
+  test('denies add up: a later one never gives back what an earlier one took', () => {
+    const data = () => ({ id: 1, secret: 2, salary: 3, meta: { a: 4, b: 5 } });
+    const ac = new AccessControl();
+    ac.grant('u').readAny('emp').deny('u').readAny('emp', ['secret']);
+    ac.deny('u').readAny('emp', ['salary']);
+    ac.deny({ role: 'u', resource: 'emp', action: 'read:any', attributes: ['meta', '!meta.b'] });
+    ac.deny('u').readAny('emp', ['salary']); // once more, no new rule
+    ac.deny('u').readAny('emp', []); // denies nothing, and lifts nothing
+    expect(ac.can('u').readAny('emp').filter(data())).toEqual({ id: 1, meta: { b: 5 } });
+    expect((ac.getGrants() as any).u.emp.read).toHaveLength(5);
+    // and through the list form, both ways
+    const rebuilt = new AccessControl(ac.getGrantsList());
+    expect(rebuilt.getGrants()).toEqual(ac.getGrants());
+    expect(rebuilt.can('u').readAny('emp').filter(data())).toEqual({ id: 1, meta: { b: 5 } });
+    // a grant is still replaced
+    ac.grant('u').readAny('emp', ['id']);
+    expect(ac.can('u').readAny('emp').attributes).toEqual(['id']);
+  });
+
+  test('a grant that layers negations holds what it says', () => {
+    const list = ['*', '!meta', 'meta.profile', '!meta.profile.ssn'];
+    const ac = new AccessControl();
+    ac.grant('u').readAny('user', list);
+    const user = { id: 1, meta: { profile: { name: 'n', ssn: 's' }, other: 1 } };
+    const out = { id: 1, meta: { profile: { name: 'n' } } };
+    expect(ac.can('u').readAny('user').filter(user)).toEqual(out);
+    expect(AccessControl.filter(user, list)).toEqual(out);
+  });
+
   test('an exception on one deny rule does not soften another', () => {
     const ac = new AccessControl();
     ac.grant('u').readAny('post').deny('u').readAny('post', ['meta.*', '!meta.secret']);
@@ -579,8 +608,7 @@ describe('Adversarial: attribute lists that carry negations', () => {
       ['r2', 'r1']
     ]) {
       const out = ac.can(roles).readAny('user').filter(user());
-      expect(JSON.stringify(out)).not.toContain('ssn');
-      expect(out).toEqual({ id: 1 });
+      expect(out).toEqual({ id: 1, meta: { profile: { name: 'n' } } });
     }
   });
 
@@ -639,12 +667,7 @@ describe('Adversarial: attribute lists that carry negations', () => {
     });
   });
 
-  test('a list that can not be read fails the check, and tryCan() denies', () => {
-    const ac = new AccessControl();
-    ac.grant('u').readAny('x', ['*.a', 'a']).deny('u').readAny('x', ['a.*.c']);
-    expect(() => ac.can('u').readAny('x')).toThrow();
-    expect(ac.tryCan('u').readAny('x').granted).toBe(false);
-    // attributes for array data against ones for an object
+  test('attributes for array data against ones for an object fail the check', () => {
     const mixed = new AccessControl();
     mixed.grant('u').readAny('x').deny('u').readAny('x', ['[0]']);
     mixed.grant('v').readAny('x', ['[*].id']).deny('v').readAny('x', ['id']);

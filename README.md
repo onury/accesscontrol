@@ -99,7 +99,7 @@ ac.can('moderator').readAny('post').attributes;     // ['*', '!secret']
 
 `deny any` also takes from an `own` check what the `any` grant gave it, but leaves
 an explicit `own` grant alone: after `deny create:any`, a granted `create:own`
-still stands. A negated attribute on a `deny` is an exception, so `['!title']`
+still stands. Denies add up. A negated attribute on a `deny` is an exception, so `['!title']`
 denies everything except `title`.
 
 ### Actions — CRUD and Custom
