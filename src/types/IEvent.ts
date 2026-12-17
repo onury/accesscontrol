@@ -30,15 +30,7 @@ export type AccessReason = DenyReason;
 
 /** Discriminator for a {@link ChangeEvent} (what kind of mutation occurred). */
 export type ChangeType =
-  | 'grant'
-  | 'deny'
-  | 'extend'
-  | 'remove'
-  | 'set_grants'
-  | 'reset'
-  | 'setup'
-  | 'require'
-  | 'lock';
+  'grant' | 'deny' | 'extend' | 'remove' | 'set_grants' | 'reset' | 'setup' | 'require' | 'lock';
 
 /** Fields shared by every emitted event. */
 export interface BaseEvent {
