@@ -87,19 +87,13 @@ const RULE_FIELDS = [
 ] as const;
 
 /**
- * Gets the fields of a rule as a new object, each read as it reads: also from the
- * prototype or a getter, since each of them only narrows the rule (a deny, a
- * condition, `own`), and dropping one would widen it. A `__proto__` key is not one of
- * them, so it can't set a prototype either.
+ * Gets the name of a field of a rule that the object has, but not as its own (from a
+ * prototype or a getter); or `__proto__` if it has a key of that name.
  * @param object
  */
-export function fieldsOf<T extends object>(object: T): T {
-  const fields: Record<string, unknown> = {};
-  RULE_FIELDS.forEach((key) => {
-    const value = (object as Record<string, unknown>)[key];
-    if (value !== undefined) fields[key] = value;
-  });
-  return fields as T;
+export function inheritedFieldOf(object: object): string | undefined {
+  if (Object.hasOwn(object, '__proto__')) return '__proto__';
+  return RULE_FIELDS.find((key) => key in object && !Object.hasOwn(object, key));
 }
 
 /**

@@ -1578,7 +1578,7 @@ describe('Adversarial: a call that is refused changes nothing, and a check asks 
     });
   });
 
-  test('a rule is what its fields say, inherited ones too; a condition object only its own', async () => {
+  test('a rule whose field is not its own is refused, in every form; so is a condition object', () => {
     const ac = new AccessControl();
     ac.defineCondition('yes', () => true);
     // an object that looks empty is not a condition
@@ -1587,40 +1587,60 @@ describe('Adversarial: a call that is refused changes nothing, and a check asks 
         'Invalid condition'
       );
     }
-    // each field of a rule narrows it, so none is dropped: a deny, `own`, a condition
-    const row = (proto: object) =>
-      Object.assign(Object.create(proto), { role: 'u', resource: 'p', action: 'read' });
-    ac.setGrants({
-      u: {
-        p: { read: [{ attributes: ['*'] }, Object.create({ effect: 'deny', attributes: ['*'] })] }
-      }
-    });
-    expect(ac.can('u').readAny('p').granted).toBe(false);
-    for (const proto of [{ possession: 'own' }, { condition: '$.a == 1' }]) {
-      ac.setGrants([row(proto)]);
-      expect(ac.can('u').readAny('p').granted).toBe(false);
+    // inherited, a field would weaken a deny (`own`, attributes, a condition) or name a role
+    const rule = { role: 'u', resource: 'p', action: 'read' };
+    const inherited = (proto: object, own: object = rule) =>
+      Object.assign(Object.create(proto), own);
+    const refused = 'Its fields must be its own';
+    for (const proto of [
+      { possession: 'own' },
+      { attributes: ['x'] },
+      { condition: '$.a == 1' },
+      { effect: 'deny' },
+      { denied: true }
+    ]) {
+      expect(() => ac.setGrants([inherited(proto)])).toThrow(refused);
+      expect(() => ac.deny(inherited(proto))).toThrow(refused);
+      expect(() => ac.grant(inherited(proto))).toThrow(refused);
+      expect(() => ac.setGrants({ u: { p: { read: [inherited(proto, {})] } } })).toThrow(refused);
     }
+    expect(() => ac.grant(inherited({ role: 'admin' }, { resource: 'p', action: 'read' }))).toThrow(
+      refused
+    );
     class Rule {
       role = 'u';
       resource = 'p';
       action = 'read';
       get attributes(): string[] {
-        return ['*', '!secret'];
+        return ['*'];
       }
     }
-    ac.setGrants([new Rule() as any]);
-    expect(ac.can('u').readAny('p').attributes).toEqual(['*', '!secret']);
-    // and in an info object
+    expect(() => ac.setGrants([new Rule() as any])).toThrow(refused);
+    // a `__proto__` key from JSON: dropped, a stored deny would be a grant
+    const json = '{"role":"u","resource":"p","action":"read","__proto__":{"effect":"deny"}}';
+    expect(() => ac.setGrants([JSON.parse(json)])).toThrow(refused);
+    expect(() => ac.grant(JSON.parse(json))).toThrow(refused);
+    // a polluted prototype stops every rule, not some
+    (Object.prototype as any).attributes = ['x'];
+    try {
+      expect(() => ac.deny({ role: 'u', resource: 'p', action: 'read' })).toThrow(refused);
+    } finally {
+      delete (Object.prototype as any).attributes;
+    }
+    // own fields, of a class too, are fine
+    class Row {
+      role = 'u';
+      resource = 'p';
+      action = 'read';
+    }
+    ac.setGrants([new Row() as any]);
+    expect(ac.can('u').readAny('p').granted).toBe(true);
+    // and an info object with nothing of a rule yet is one to go on with, as before
     ac.reset();
-    ac.grant(row({ possession: 'own', attributes: ['title'] }));
-    expect(ac.can('u').readAny('p').granted).toBe(false);
-    expect(ac.getGrantsList()[0]).toMatchObject({ possession: 'own', attributes: ['title'] });
-    // a `__proto__` key from JSON is a field, which no rule has
-    ac.reset();
-    ac.grant(
-      JSON.parse('{"role":"u","resource":"p","action":"read","__proto__":{"possession":"own"}}')
-    );
-    expect(ac.tryCan('u').readAny('p').granted).toBe(true);
+    ac.grant({ foo: 1 } as any)
+      .role('u')
+      .readAny('p');
+    expect(ac.can('u').readAny('p').granted).toBe(true);
   });
 
   test('owner() is asked once in a check, so an own grant and an own deny hear the same', async () => {

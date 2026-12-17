@@ -13,7 +13,6 @@ All notable changes to this project will be documented in this file. The format 
 - `restore()` is all or nothing. If a part of the snapshot was invalid, it threw but left the new grants in place without their gates. The `change` events now come when all of it is done, and not at all if it fails.
 - So is `setup()`. A name it refused left the groups, categories and actions before it declared, also for `strict` mode.
 - A custom `policy.owner()` is asked once for each role of a check. It was asked for each `own` rule, so one that answered `true` and then `false` (or the other way) could have an `own` grant apply and the `own` deny after it not.
-- A rule in a grants list or an info object keeps the fields it inherits (from a prototype or a getter), as one in a grants object did: an inherited `effect: 'deny'`, `possession: 'own'` or `condition` was dropped, and the rule granted more. A `__proto__` key from `JSON.parse()` is not a field of a rule and no longer sets one. A condition object is read from its own fields only: one that looked empty (`Object.create({ fn: 'yes' })`) was a condition.
 - An empty string for the attributes of a grant (`readAny('post', '')`) grants none, as `[]` does; it used to grant all.
 - A custom `policy.owner()` that returns neither `true` nor `false` (`undefined`, or a promise) no longer lifts a `deny own`. It still never grants `own`.
 - What several denies all make an exception for stays granted: `['*', '!a']` and `['*', '!*.x']` now leave `a.x`. It used to be denied. (With more than 100 combinations it still is, to keep a check fast.)
@@ -33,6 +32,7 @@ Load your stored policies in a test before you upgrade. What the library used to
 - Attributes that are not a list of strings, e.g. `{}`; and an empty string on a deny. Both could deny nothing.
 - Two keys for the same name in a grants object (`'read'` and `'read '`): the second replaced the rules of the first.
 - An `$extend` that is neither a role nor an array: it was read as none.
+- A rule, a grants-list row or an info object with a field that is not its own (of a prototype or a getter), or with a `__proto__` key (as `JSON.parse()` makes). Each form read them otherwise: one dropped an inherited `effect: 'deny'`, another made a deny weaker with an inherited `possession: 'own'`, and a `__proto__` key could set the prototype. A condition object is read from its own fields: one that looked empty (`Object.create({ fn: 'yes' })`) was a condition.
 - A `possession` or `attributes` on a grants-list row that has `$extend`, other than `any` and `*`. They were dropped, and the role got all that the one it extends has.
 - A malformed possession, in a rule and in a check: `read:`, `read:own:x`, or an `action` of `read:own` with a `possession` of `any`. `tryCan()` denies these.
 - A condition that reads nothing from the context: `env != "dev"` instead of `$.env != "dev"` compared two texts, and always held. So did a comparison to a list (`$.role != [guest, banned]`; use `not in`) and an empty `and`; an empty `or` never did.

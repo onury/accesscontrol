@@ -26,7 +26,7 @@ import {
   evaluateConditionAsync
 } from './condition.js';
 import { EXTEND_KEY, GROUP_SEPARATOR } from './constants.js';
-import { detail, eachKey, ecode, fieldsOf, isEmptyArray, toStringArray, type } from './generic.js';
+import { detail, eachKey, ecode, isEmptyArray, toStringArray, type } from './generic.js';
 import { extendRole, getRoleHierarchyOf } from './roles.js';
 import {
   type INameOptions,
@@ -36,6 +36,7 @@ import {
   normalizeAttributes,
   normalizeName,
   normalizeQueryInfo,
+  ruleFieldsOf,
   validName
 } from './validation.js';
 
@@ -92,7 +93,7 @@ function normalizeGrant(
       action
     });
   }
-  const r = fieldsOf(raw as object) as Partial<IGrant>;
+  const r = ruleFieldsOf(raw as object, opts) as Partial<IGrant>;
   const isMarked = isMarkedDenied((r as IAccessInfo).denied, opts);
   const isDeny = isDenyEffect(r.effect, opts, action) || isMarked;
   const attributes = normalizeAttributes(r.attributes, isDeny, opts, action);
@@ -184,7 +185,7 @@ function inspectGrantsList(list: IGrantsList, pathPrefix: string, opts: INameOpt
   const grants: IGrants = {};
   const rows = list
     .filter(Boolean)
-    .map((item) => (type(item) === 'object' ? fieldsOf(item) : item));
+    .map((item) => (type(item) === 'object' ? ruleFieldsOf(item, opts) : item));
   // a row with no more than a role and an empty `$extend` is for a role without rules
   const columns = [
     'resource',

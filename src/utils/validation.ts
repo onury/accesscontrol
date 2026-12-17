@@ -12,9 +12,9 @@ import {
 import {
   detail,
   ecode,
-  fieldsOf,
   hasDefined,
   impliedStar,
+  inheritedFieldOf,
   isFilledStringArray,
   toStringArray,
   type
@@ -330,6 +330,24 @@ export function isMarkedDenied(value: unknown, opts: INameOptions = {}): boolean
  * @param [opts] - Charset / safe-errors policy.
  * @throws {AccessControlError} - If any of them is invalid.
  */
+/**
+ * Gets a copy of the own fields of a rule, a grants-list row or an info object.
+ * @throws {AccessControlError} - If a field of the rule is not its own, or it has a
+ * `__proto__` key. Read either way, it could make a deny weaker or a grant wider: an
+ * inherited `possession: 'own'` narrows a grant but takes from a deny, and a `role`
+ * names who is granted.
+ */
+export function ruleFieldsOf<T extends object>(object: T, opts: INameOptions): T {
+  const key = inheritedFieldOf(object);
+  if (key !== undefined) {
+    throw new AccessControlError(
+      `Invalid grant rule. Its fields must be its own, not of a prototype or a getter.${detail(opts.safeErrors !== false, key)}`,
+      { code: ecode(opts.errorCodePrefix, ErrorCode.INVALID_GRANT) }
+    );
+  }
+  return Object.fromEntries(Object.entries(object)) as T;
+}
+
 export function normalizeAccessInfo(
   access: IAccessInfo | IGrantsListItem,
   opts: INameOptions = {}
@@ -340,7 +358,7 @@ export function normalizeAccessInfo(
       code: ecode(opts.errorCodePrefix, ErrorCode.INVALID_GRANT)
     });
   }
-  const accessInfo = fieldsOf(access) as IAccessInfo & { effect?: string };
+  const accessInfo = ruleFieldsOf(access, opts) as IAccessInfo & { effect?: string };
 
   // a deny may be expressed via `denied` (builder) or `effect: 'deny'` (list row)
   const isMarked = isMarkedDenied(accessInfo.denied, opts);
