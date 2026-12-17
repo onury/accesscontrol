@@ -26,7 +26,7 @@ import {
   evaluateConditionAsync
 } from './condition.js';
 import { EXTEND_KEY, GROUP_SEPARATOR } from './constants.js';
-import { detail, eachKey, ecode, isEmptyArray, toStringArray, type } from './generic.js';
+import { detail, eachKey, ecode, isEmptyArray, ownFields, toStringArray, type } from './generic.js';
 import { extendRole, getRoleHierarchyOf } from './roles.js';
 import {
   type INameOptions,
@@ -92,8 +92,8 @@ function normalizeGrant(
       action
     });
   }
-  const r = raw as Partial<IGrant>;
-  const isMarked = isMarkedDenied((raw as IAccessInfo).denied, opts);
+  const r = ownFields(raw as object) as Partial<IGrant>;
+  const isMarked = isMarkedDenied((r as IAccessInfo).denied, opts);
   const isDeny = isDenyEffect(r.effect, opts, action) || isMarked;
   const attributes = normalizeAttributes(r.attributes, isDeny, opts, action);
   const grant: IGrant = { attributes, possession: 'any' };
@@ -182,9 +182,18 @@ function normalizeResourceGrants(
  */
 function inspectGrantsList(list: IGrantsList, pathPrefix: string, opts: INameOptions): IGrants {
   const grants: IGrants = {};
-  const rows = list.filter(Boolean);
+  const rows = list
+    .filter(Boolean)
+    .map((item) => (type(item) === 'object' ? ownFields(item) : item));
   // a row with no more than a role and an empty `$extend` is for a role without rules
-  const columns = ['resource', 'action', 'attributes', 'condition', 'effect'] as const;
+  const columns = [
+    'resource',
+    'action',
+    'possession',
+    'attributes',
+    'condition',
+    'effect'
+  ] as const;
   const isRule = (item: IGrantsListItem) =>
     item.$extend === undefined ||
     !isOmitted(item.resource) ||
@@ -202,10 +211,11 @@ function inspectGrantsList(list: IGrantsList, pathPrefix: string, opts: INameOpt
   });
   rows.forEach((item) => {
     if (isRule(item)) return;
-    // it would be dropped, and the inheritance unconditional
+    // it would be dropped, and the inheritance wider than written
     const isDenied =
       isDenyEffect(item.effect, opts) || isMarkedDenied((item as IAccessInfo).denied, opts);
-    if (!isNoCondition(item.condition) || isDenied) {
+    const isLimited = !isOmitted(item.possession) || !isOmitted(item.attributes);
+    if (!isNoCondition(item.condition) || isDenied || isLimited) {
       throw new AccessControlError(
         'Invalid grants list. A row is either a rule or has "$extend", not both.',
         { code: ecode(opts.errorCodePrefix, ErrorCode.INVALID_GRANT) }
@@ -471,6 +481,19 @@ function ownsRecord(
   return userId === ownerId;
 }
 
+/**
+ * Gets a function that asks the given one once, and gives that answer from then on.
+ * Whether the requester owns the record is one fact in a check: an `owner()` that
+ * answers otherwise the next time can't have an `own` grant apply and an `own` deny not.
+ */
+function askedOnce<T>(ask: () => T): () => T {
+  let answer: { value: T } | undefined;
+  return () => {
+    answer ??= { value: ask() };
+    return answer.value;
+  };
+}
+
 /** Resolved per-check scope shared by the sync and async resolvers. */
 interface ResolutionScope {
   queriedRoles: string[];
@@ -702,7 +725,7 @@ function newRoleRules(): RoleRules {
 function applyRule(
   rule: IGrant,
   s: ResolutionScope,
-  ctx: UnknownObject,
+  owns: () => boolean | undefined,
   options: IResolveOptions | undefined,
   acc: RoleRules,
   flags: ResolveFlags
@@ -710,7 +733,7 @@ function applyRule(
   const isOwn = rule.possession !== 'any';
   if (isOwn) {
     if (s.possession === 'any') return;
-    const owned = ownsRecord(ctx, s.resource, options);
+    const owned = owns();
     // with the checks off, a missing owner is let through; not a resolver's non-answer
     const isLenient = options?.strictChecks === false && typeof options.owner !== 'function';
     const unverified = owned === undefined && !isLenient;
@@ -886,6 +909,7 @@ export function resolveAccess(
     const r = collectRoleResolution(qr, grants, s);
     if (!r) continue;
     const acc = newRoleRules();
+    const owns = askedOnce(() => ownsRecord(r.ctx, s.resource, options));
     for (const roleName of r.flat) {
       for (const resKey of s.resourceKeys) {
         const rules = (grants[roleName]?.[resKey] as IResourceGrants | undefined)?.[s.action];
@@ -906,7 +930,7 @@ export function resolveAccess(
             if (failedOnScheduleOnly(rule.condition, r.ctx, s)) flags.schedFail = true;
             continue;
           }
-          applyRule(rule, s, r.ctx, options, acc, flags);
+          applyRule(rule, s, owns, options, acc, flags);
         }
       }
     }
@@ -966,6 +990,7 @@ export async function resolveAccessAsync(
     const r = collectRoleResolution(qr, grants, s);
     if (!r) continue;
     const acc = newRoleRules();
+    const owns = askedOnce(() => ownsRecord(r.ctx, s.resource, options));
     for (const roleName of r.flat) {
       for (const resKey of s.resourceKeys) {
         const rules = (grants[roleName]?.[resKey] as IResourceGrants | undefined)?.[s.action];
@@ -989,7 +1014,7 @@ export async function resolveAccessAsync(
             }
             continue;
           }
-          applyRule(rule, s, r.ctx, options, acc, flags);
+          applyRule(rule, s, owns, options, acc, flags);
         }
       }
     }

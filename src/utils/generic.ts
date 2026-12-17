@@ -74,6 +74,15 @@ function isPlainObject(value: unknown): value is object {
 }
 
 /**
+ * Gets the own enumerable fields of an object, as a new one: what its prototype has is
+ * not a part of a rule, and a `__proto__` key is kept as a field, never a prototype.
+ * @param object
+ */
+export function ownFields<T extends object>(object: T): T {
+  return Object.fromEntries(Object.entries(object)) as T;
+}
+
+/**
  * Gets a copy of the given plain value (as in JSON): every array, date and plain
  * object in it is copied, anything else (e.g. an instance of a class) is kept as it
  * is. What a policy is made of is stored as a copy, so that the caller's own array

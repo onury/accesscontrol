@@ -507,24 +507,27 @@ export function compileCondition(
   if (Array.isArray(input)) return normalizeLeaf(input, pathPrefix, errorCodePrefix, safeErrors);
   if (type(input) === 'object') {
     const node = input as Record<string, unknown>;
-    if (['and', 'or', 'not', 'fn'].filter((key) => key in node).length > 1) {
+    // only its own: what its prototype has is not a part of the rule
+    const has = (key: string): boolean => Object.hasOwn(node, key);
+    if (['and', 'or', 'not', 'fn'].filter(has).length > 1) {
       throw new AccessControlError(
         'Invalid condition, expected only one of "and", "or", "not" and "fn" in an object.',
         { code: ic }
       );
     }
     // custom fn — passthrough, as an object of our own
-    if ('fn' in node) {
-      const { fn, args } = node;
+    if (has('fn')) {
+      const fn = node.fn;
+      const args = has('args') ? node.args : undefined;
       return (args === undefined ? { fn } : { fn, args: copyOf(args) }) as ConditionJSON;
     }
     for (const key of ['and', 'or']) {
-      if (Array.isArray(node[key]) && (node[key] as unknown[]).length === 0) {
+      if (has(key) && Array.isArray(node[key]) && (node[key] as unknown[]).length === 0) {
         // it would always hold, or never
         throw new AccessControlError(`"${key}" expects at least one condition.`, { code: ic });
       }
     }
-    if ('and' in node) {
+    if (has('and')) {
       if (!Array.isArray(node.and))
         throw new AccessControlError('"and" expects an array.', { code: ic });
       return {
@@ -533,7 +536,7 @@ export function compileCondition(
         )
       };
     }
-    if ('or' in node) {
+    if (has('or')) {
       if (!Array.isArray(node.or))
         throw new AccessControlError('"or" expects an array.', { code: ic });
       return {
@@ -543,7 +546,7 @@ export function compileCondition(
       };
     }
     /* istanbul ignore next -- `in` arm mapping is imprecise through the TS transpile */
-    if ('not' in node) {
+    if (has('not')) {
       return {
         not: compileCondition(
           node.not as ConditionJSON,

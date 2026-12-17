@@ -421,14 +421,23 @@ export class AccessControl {
         code: ecode(this._policy.errorCodePrefix, ErrorCode.INVALID_SETUP)
       });
     }
-    if (vocab.roles) this._declareVocab(this._asVocabMap(vocab.roles), this._groups);
-    if (vocab.resources) this._declareVocab(this._asVocabMap(vocab.resources), this._categories);
+    // built aside, so that a name refused late leaves nothing declared
+    const copy = (store: Record<string, string[]>): Record<string, string[]> =>
+      Object.fromEntries(Object.entries(store).map(([key, list]) => [key, [...list]]));
+    const groups = copy(this._groups);
+    const categories = copy(this._categories);
+    const actions = [...this._vocabActions];
+    if (vocab.roles) this._declareVocab(this._asVocabMap(vocab.roles), groups);
+    if (vocab.resources) this._declareVocab(this._asVocabMap(vocab.resources), categories);
     if (vocab.actions) {
       toStringArray(vocab.actions).forEach((a: string) => {
         const action = normalizeName(a, false, this._nameOpts());
-        if (!this._vocabActions.includes(action)) this._vocabActions.push(action);
+        if (!actions.includes(action)) actions.push(action);
       });
     }
+    this._groups = groups;
+    this._categories = categories;
+    this._vocabActions = actions;
     this._emitChange('setup');
     return this;
   }

@@ -1557,3 +1557,88 @@ describe('Adversarial: what permission.filter() leaves readable', () => {
     });
   });
 });
+
+describe('Adversarial: a call that is refused changes nothing, and a check asks once', () => {
+  test('setup() that refuses a name declares nothing of what came before it', () => {
+    const ac = new AccessControl();
+    ac.grant('admins').readAny('post');
+    ac.setup({ roles: { staff: ['bob'] }, actions: ['publish'] });
+    expect(() => ac.setup({ roles: { admins: ['alice'] }, actions: ['bad action'] })).toThrow();
+    expect(ac.hasGroup('admins')).toBe(false);
+    expect(() =>
+      ac.setup({ resources: { media: ['photo'] }, roles: { x: ['ok', 'not ok'] } })
+    ).toThrow();
+    expect(ac.hasCategory('media')).toBe(false);
+    // what was declared before is still there
+    expect(ac.group('staff').getRoles()).toEqual(['staff/bob']);
+    expect(ac.getVocabulary()).toEqual({
+      roles: { staff: ['bob'] },
+      resources: {},
+      actions: ['publish']
+    });
+  });
+
+  test('a rule and a condition are what their own fields say, not their prototype', async () => {
+    const ac = new AccessControl();
+    ac.defineCondition('yes', () => true);
+    // an object that looks empty is not a condition
+    for (const inherited of [{ fn: 'yes' }, { and: ['$.a == 1'] }, { not: '$.a == 1' }]) {
+      expect(() => ac.grant('u').where(Object.create(inherited)).readAny('p')).toThrow(
+        'Invalid condition'
+      );
+    }
+    const rule = Object.assign(Object.create({ effect: 'deny', condition: '$.a == 1' }), {
+      role: 'u',
+      resource: 'p',
+      action: 'read'
+    });
+    ac.setGrants([rule]);
+    expect(ac.getGrantsList()).toEqual([
+      { role: 'u', resource: 'p', action: 'read', possession: 'any', attributes: ['*'] }
+    ]);
+    // a `__proto__` key from JSON is a field, which no rule has
+    ac.reset();
+    ac.grant(
+      JSON.parse('{"role":"u","resource":"p","action":"read","__proto__":{"possession":"own"}}')
+    );
+    expect(ac.tryCan('u').readAny('p').granted).toBe(true);
+  });
+
+  test('owner() is asked once in a check, so an own grant and an own deny hear the same', async () => {
+    let calls = 0;
+    // yes the first time, no from then on
+    const owner = () => calls++ === 0;
+    const ac = new AccessControl({}, { policy: { owner } });
+    ac.grant('u').readOwn('post').deny('u').readOwn('post');
+    expect(ac.can('u').readOwn('post').granted).toBe(false);
+    expect(calls).toBe(1);
+    // and in the async check, which a custom function condition needs
+    ac.defineCondition('yes', () => true);
+    ac.grant('u').where({ fn: 'yes' }).readOwn('note').deny('u').readOwn('note');
+    calls = 0;
+    expect(await ac.can('u').readOwn('note').grantedAsync).toBe(false);
+    expect(calls).toBe(1);
+    // each role of the query is asked on its own, as `role` is in what it's given
+    calls = 0;
+    ac.grant('v').readOwn('post');
+    ac.can(['u', 'v']).readOwn('post');
+    expect(calls).toBe(2);
+  });
+
+  test('a row with $extend has nothing else of a rule: possession and attributes are refused', () => {
+    const ac = new AccessControl();
+    const base = { role: 'u', resource: 'p', action: 'read' };
+    for (const extra of [
+      { possession: 'own' },
+      { attributes: ['title'] },
+      { attributes: '!body' }
+    ]) {
+      expect(() => ac.setGrants([base, { role: 'v', $extend: ['u'], ...extra } as any])).toThrow(
+        'A row is either a rule or has "$extend"'
+      );
+    }
+    // empty, as in a column of a table, they are fine
+    ac.setGrants([base, { role: 'v', $extend: ['u'], possession: '', attributes: [] } as any]);
+    expect(ac.tryCan('v').readAny('p').granted).toBe(true);
+  });
+});
