@@ -834,7 +834,8 @@ describe('Mutation kills: validation util edges (round 2)', () => {
   test('isMarkedDenied: a boolean, as a number too', () => {
     expect([true, 1].map((v) => isMarkedDenied(v))).toEqual([true, true]);
     for (const value of [false, 0, undefined, null]) expect(isMarkedDenied(value)).toBe(false);
-    for (const value of ['true', '', 2, {}]) {
+    expect(isMarkedDenied(' ')).toBe(false); // an empty column
+    for (const value of ['true', 2, {}]) {
       const e = grab(() => isMarkedDenied(value, VERBOSE));
       expect(e.code).toBe(ErrorCode.INVALID_GRANT);
       expect(e.message).toContain('Invalid "denied", expected a boolean. Got:');

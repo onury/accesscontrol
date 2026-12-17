@@ -104,9 +104,9 @@ function normalizeGrant(
 
   if (isDeny) grant.effect = 'deny';
 
-  if (r.condition !== undefined && r.condition !== null) {
+  if (!isOmitted(r.condition)) {
     grant.condition = compileCondition(
-      r.condition,
+      r.condition as ConditionJSON,
       pathPrefix,
       opts.errorCodePrefix,
       opts.safeErrors !== false
@@ -195,6 +195,13 @@ function inspectGrantsList(list: IGrantsList, pathPrefix: string, opts: INameOpt
   });
   rows.forEach((item) => {
     if (isRule(item)) return;
+    // it would be dropped, and the inheritance unconditional
+    if (!isOmitted(item.condition) || isDenyEffect(item.effect, opts)) {
+      throw new AccessControlError(
+        'Invalid grants list. A row is either a rule or has "$extend", not both.',
+        { code: ecode(opts.errorCodePrefix, ErrorCode.INVALID_GRANT) }
+      );
+    }
     const role = normalizeName(item.role, true, opts);
     if (!Object.hasOwn(grants, role)) grants[role] = {};
     extendRole(grants, role, extendedRoles(item.$extend, opts), opts);
@@ -368,10 +375,14 @@ export function commitToGrants(
   const possession = ai.possession as 'own' | 'any';
   // Compile to canonical JSON up front so dedup (condKey) and storage compare
   // equivalent conditions consistently.
-  const condition =
-    ai.condition === undefined || ai.condition === null
-      ? undefined
-      : compileCondition(ai.condition, pathPrefix, opts.errorCodePrefix, opts.safeErrors !== false);
+  const condition = isOmitted(ai.condition)
+    ? undefined
+    : compileCondition(
+        ai.condition as ConditionJSON,
+        pathPrefix,
+        opts.errorCodePrefix,
+        opts.safeErrors !== false
+      );
 
   (ai.role as string[]).forEach((role: string) => {
     if (!Object.hasOwn(grants, role)) grants[role] = {};

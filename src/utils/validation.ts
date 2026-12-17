@@ -313,6 +313,8 @@ export function isDenyEffect(value: unknown, opts: INameOptions = {}, action?: s
 export function isMarkedDenied(value: unknown, opts: INameOptions = {}): boolean {
   if (value === true || value === 1) return true;
   if (value === undefined || value === null || value === false || value === 0) return false;
+  // an empty column of a table is an omitted one
+  if (typeof value === 'string' && value.trim() === '') return false;
   throw new AccessControlError(
     `Invalid "denied", expected a boolean.${detail(opts.safeErrors !== false, value)}`,
     { code: ecode(opts.errorCodePrefix, ErrorCode.INVALID_GRANT) }

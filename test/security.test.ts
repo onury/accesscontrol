@@ -1111,7 +1111,7 @@ describe('Adversarial: what a policy is made of can not be changed or lost on th
     const chain = () =>
       new AccessControl().grant({ role: 'u', resource: 'p', possession: 'own' } as any);
     expect(grab(() => chain().action('update:any')).code).toBe('INVALID_ACTION');
-    chain().updateAny(); // it says so itself
+    expect(grab(() => chain().updateAny()).code).toBe('INVALID_ACTION'); // the method says another
   });
 
   test('a check refuses a possession with a typo in every form, and tryCan() denies it', () => {
@@ -1167,6 +1167,42 @@ describe('Adversarial: what a policy is made of can not be changed or lost on th
       expect(grab(make).code).toBe('INVALID_GRANT');
     }
     expect(grab(() => ac.grant({ role: 'u', effect: 'DENY' } as any)).code).toBe('INVALID_GRANT');
+  });
+
+  test('a row with `$extend` can not also be a deny or have a condition', () => {
+    for (const part of [{ effect: 'deny' }, { condition: '$.x == 1' }]) {
+      const e = grab(list([row, { role: 'v', $extend: ['u'], ...part }]));
+      expect(e.message).toContain('not both');
+    }
+    const fine = list([row, { role: 'v', $extend: ['u'], effect: 'grant', condition: '' }])();
+    expect(fine.can('v').readAny('p').granted).toBe(true);
+  });
+
+  test('empty columns are omitted ones, in both forms', () => {
+    const blank = { denied: '', condition: '', effect: '', possession: ' ' };
+    expect(
+      list([{ ...row, ...blank }])()
+        .can('u')
+        .readAny('p').granted
+    ).toBe(true);
+    const { possession, ...rest } = blank;
+    expect(
+      list({ u: { p: { read: [{ ...rest, possession }] } } })()
+        .can('u')
+        .readAny('p').granted
+    ).toBe(true);
+    expect(rest.denied).toBe('');
+  });
+
+  test('the possession of an info object and of the method that follows have to agree', () => {
+    const info = { role: 'u', resource: 'p', possession: 'own' } as any;
+    for (const method of ['update', 'updateAny', 'readAny'] as const) {
+      const e = grab(() => new AccessControl().grant(info)[method]());
+      expect(e.code).toBe('INVALID_ACTION');
+    }
+    const ac = new AccessControl();
+    ac.grant(info).updateOwn().readAny(); // only for the first
+    expect((ac.getGrants().u as any).p.update[0].possession).toBe('own');
   });
 
   test('the condition of a deny by an info object is for that deny only', () => {
@@ -1461,6 +1497,10 @@ describe('Adversarial: what permission.filter() leaves readable', () => {
     const body = () => JSON.parse('{"name":"x","__proto__":{"isAdmin":true}}');
     const result = filter(['*'], ['isAdmin'], body());
     expect(result.isAdmin).toBeUndefined();
+    // nor once it is copied, as an app does with a body
+    expect(Object.hasOwn(result, '__proto__')).toBe(false);
+    expect(Object.assign({ id: 1 }, result).isAdmin).toBeUndefined();
+    expect({ ...result }.isAdmin).toBeUndefined();
     expect(result.name).toBe('x');
     expect(Object.getPrototypeOf(result)).toBe(Object.prototype);
     expect(filter(['*'], ['isAdmin'], [body()])[0].isAdmin).toBeUndefined();

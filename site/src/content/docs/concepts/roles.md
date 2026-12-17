@@ -73,7 +73,9 @@ ac.deny('moderator').readAny('post', ['meta.*', '!meta.tags']); // all of meta b
 With several denies, only what every one of them leaves alone is still granted. And a
 `deny` that names the same attribute both ways (`['title', '!title']`) denies it. An
 exception only counts for a looser attribute of the same rule that covers it: in
-`['secret', '!*.public']`, `secret.public` is denied.
+`['secret', '!*.public']`, `secret.public` is denied. Like any attribute that isn't
+negated, it means the same with trailing wildcards: `!meta.*` and `!meta.*.*` leave all
+of `meta` alone.
 
 Keep the exceptions few where denies overlap. What two of them both leave alone is each
 combination of their exceptions, and past 100 combinations the check stops working

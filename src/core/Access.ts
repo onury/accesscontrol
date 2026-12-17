@@ -535,6 +535,13 @@ export class Access {
     resource?: string | string[],
     attributes?: string | string[]
   ): Access {
+    // the info object before it may say what the possession is; then, the same
+    const pending = this._possession && String(this._possession).trim();
+    if (pending && pending !== possession) {
+      throw new AccessControlError('Invalid action possession, given twice.', {
+        code: ecode(this._nameOpts.errorCodePrefix, ErrorCode.INVALID_ACTION)
+      });
+    }
     this._.action = action;
     this._.possession = possession;
     if (resource) this._.resource = copyOf(resource);

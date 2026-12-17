@@ -72,7 +72,8 @@ Resolving a permission once memoizes its result: a sync resolve followed by an
 :::note[Custom functions and serialization]
 Because only the **name + args** are stored in the grant, your model stays
 JSON/DB‑serializable. Keep `args` plain JSON, too: it's stored as a copy, but an
-instance of a class in it is not. It stays yours, and changing it changes the rule. Re‑register the functions with `defineCondition()` on the
+instance of a class in it is not. It stays yours: changing it changes the rule, and
+`lock()` freezes it along with a rule (not with a gate). Re‑register the functions with `defineCondition()` on the
 instance that loads the model. An unknown function name fails closed with
 `err.code === 'UNKNOWN_CONDITION_FN'`.
 :::
