@@ -945,3 +945,40 @@ describe('Adversarial: a rule means the same however it is written, or it is ref
     expect(await ac.can('v').readAny('p').grantedAsync).toBe(false);
   });
 });
+
+describe('Adversarial: what permission.filter() leaves readable', () => {
+  const filter = (granted: string[], denied: string[], data: any): any => {
+    const ac = new AccessControl();
+    ac.grant('u').readAny('p', granted).deny('u').readAny('p', denied);
+    return ac.can('u').readAny('p').filter(data);
+  };
+
+  test('a denied field is not readable through a `__proto__` key in the data', () => {
+    const body = () => JSON.parse('{"name":"x","__proto__":{"isAdmin":true}}');
+    const result = filter(['*'], ['isAdmin'], body());
+    expect(result.isAdmin).toBeUndefined();
+    expect(result.name).toBe('x');
+    expect(Object.getPrototypeOf(result)).toBe(Object.prototype);
+    expect(filter(['*'], ['isAdmin'], [body()])[0].isAdmin).toBeUndefined();
+    expect(filter(['*'], ['a.isAdmin'], { a: body() }).a.isAdmin).toBeUndefined();
+  });
+
+  test('a field denied by a wildcard is stripped whatever its value or its parent key', () => {
+    for (const secret of [{}, [], [{}], null, 0, 's']) {
+      for (const key of ['a', '', 'a"]b', 'x\'].y"].z', "it's"]) {
+        expect(filter(['*'], ['*.secret'], { [key]: { secret, id: 1 } })).toEqual({
+          [key]: { id: 1 }
+        });
+      }
+    }
+    expect(filter(['*'], ['*["it\'s"]'], { a: { "it's": 1, id: 2 } })).toEqual({ a: { id: 2 } });
+  });
+
+  test('the data is never changed, an object that is not copied included', () => {
+    const error = Object.assign(new Error('x'), { config: { token: 't' } });
+    const result = filter(['*'], ['error.config'], { error });
+    expect(result.error).toBeInstanceOf(Error);
+    expect(result.error.config).toBeUndefined();
+    expect(error.config).toEqual({ token: 't' });
+  });
+});

@@ -21,7 +21,7 @@ new AccessControl(grants, {
 | key | default | effect |
 | --- | --- | --- |
 | `roles` | **on** | unknown role at check time → throws `ROLE_NOT_FOUND` |
-| `checks` | **on** | an unverifiable `own` check (record/owner missing) → deny |
+| `checks` | **on** | an unverifiable `own` check (`ownerField` set, record/owner missing) → deny |
 | `actions` | off | unknown action → throws `UNKNOWN_ACTION` (else silent deny) |
 | `resources` | off | unknown resource → throws `UNKNOWN_RESOURCE` (else deny) |
 

@@ -38,7 +38,8 @@ want relational rows or finer control.
 
 `grants[role][resource][action]` is an **array** of rules
 (`{ attributes, possession?, condition?, effect? }`). Possession omitted ⇒
-`any`; effect omitted ⇒ `grant`.
+`any`; effect omitted ⇒ `grant`. Anything else than `grant` or `deny` (`'DENY'`)
+throws, and so do two keys for the same name (`'read'` and `'read '`).
 
 ```json
 {

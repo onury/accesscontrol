@@ -70,6 +70,9 @@ It never grants anything by itself. On its own it means "all but": `deny` with
 ac.deny('moderator').readAny('post', ['meta.*', '!meta.tags']); // all of meta but its tags
 ```
 
+With several denies, only what every one of them leaves alone is still granted. And a
+`deny` that names the same attribute both ways (`['title', '!title']`) denies it.
+
 :::note[Deny and possession]
 An `any` grant also satisfies an `own` check, and a `deny any` takes from both.
 What it leaves alone is an explicit `own` grant: after

@@ -103,7 +103,11 @@ The same resolution rule applies to [`.where()`](/accesscontrol/concepts/conditi
 grant conditions — a missing path evaluates to a clean `false` (the grant simply
 doesn't apply) and never throws. The security difference is directional: an absent
 property makes a *grant* not apply and makes a positive *gate* deny — both
-restrictive — while a negative gate is the one case where absence widens access.
+restrictive. Absence widens access in two cases: a negative gate, and a condition
+on a *deny*, which then doesn't apply either. With
+`ac.deny('user').where('$.user.status == "suspended"').readAny('post')`, a check
+without `user` in its context is not denied. For what must not slip through, use a
+positive gate (`ac.require('$.user.status == "active"')`).
 
 ## Inspecting Gates
 

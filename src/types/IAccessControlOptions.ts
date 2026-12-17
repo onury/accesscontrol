@@ -6,10 +6,12 @@ import type { UnknownObject } from './UnknownObject.js';
 
 /**
  * Ownership resolver function. Receives the merged check context and
- * returns whether the requester owns the resource record under check. Takes
- * precedence over {@link IPolicy.ownerField}.
+ * returns whether the requester owns the resource record under check; or
+ * `undefined` if the context doesn't say, which leaves out an `own` grant and
+ * applies an `own` deny. So does anything else that is not a boolean, a promise
+ * included. Takes precedence over {@link IPolicy.ownerField}.
  */
-export type OwnerResolver = (context: UnknownObject) => boolean;
+export type OwnerResolver = (context: UnknownObject) => boolean | undefined;
 
 /**
  * Strict-mode switches. `policy.strict` may also be a boolean: `true` =
@@ -17,8 +19,8 @@ export type OwnerResolver = (context: UnknownObject) => boolean;
  */
 export interface IStrictOptions {
   /**
-   * Governs `own` checks when a resolver IS configured but ownership can't be
-   * verified — record/owner missing. `true` (**default**): deny (secure).
+   * Governs `own` checks when {@link IPolicy.ownerField} is configured but ownership
+   * can't be verified — record/owner missing. `true` (**default**): deny (secure).
    * `false`: v2 behavior — resolve the `own` attribute set, ownership left to
    * the consumer. (With no resolver configured, `own` is never gated.)
    */

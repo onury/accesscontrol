@@ -51,7 +51,9 @@ ac.can('user', { user: { id: 7 }, order: { ownerId: 9 } }).updateOwn('order').gr
 Use a custom resolver for anything more involved (it wins over `ownerField`):
 
 ```js
-new AccessControl({}, { policy: { owner: (ctx) => ctx.user.id === ctx.order.creatorId } });
+new AccessControl({}, { policy: {
+  owner: ({ user, order }) => user?.id != null && user.id === order?.creatorId
+} });
 ```
 
 A blanket `any` grant still satisfies an `own` check via the cascade. If you

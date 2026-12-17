@@ -3,6 +3,25 @@
 All notable changes to this project will be documented in this file. The format is based on [Keep a Changelog](http://keepachangelog.com/en/1.0.0/) and this project adheres to [Semantic Versioning](http://semver.org).
 
 
+## Unreleased
+
+### Fixed
+- `action()` and `do()` now check the possession. Since 3.1.6, a typo in it was read as `any`: `ac.grant('u').action('update: own', 'post')` let the role update everyone's posts. Spaces around it are now trimmed, and anything else than `own` or `any` throws `INVALID_ACTION`. The named methods (`updateOwn()` etc.) were not affected.
+- A grants list row with an unknown `effect`, e.g. `'DENY'`, throws `INVALID_GRANT` instead of being read as a grant. The object form already did.
+- `grant(info)` and `deny(info)` no longer change the object you pass. Since 3.1.2, they erased its `attributes`, so using it again granted every attribute.
+- An empty string for the attributes of a grant (`readAny('post', '')`) grants none, as `[]` does; it used to grant all. On a deny, it throws `INVALID_GRANT`.
+- Attribute lists and conditions are copied when a rule is made. Changing the array you passed, or the one in a `change` event, used to change the rule: emptying it lifted a deny.
+- Attributes that are not a list of strings (e.g. `{}`) throw `INVALID_GRANT`; as a deny, they used to deny nothing.
+- Two keys for the same name in a grants object (`'read'` and `'read '`) throw `INVALID_GRANT`. The second one used to replace the rules of the first, denies included.
+- A custom `policy.owner()` that returns neither `true` nor `false` (`undefined`, or a promise) no longer lifts a `deny own`. It still never grants `own`.
+- A function registered with `defineCondition()` that returns something truthy other than `true` now rejects the check with `INVALID_CONDITION`. It was read as `false`, which skipped a deny.
+- What several denies all make an exception for stays granted: `['*', '!a']` and `['*', '!*.x']` now leave `a.x`. It used to be denied.
+- `permission.filter()` no longer lets a denied field be read through a `__proto__` key in the data, strips a denied wildcard attribute (`!*.secret`) also when its value is `{}` or `[]` or its parent key holds both `']` and `"]`, and never changes an object in the data that it doesn't copy, such as an `Error`. Fixed upstream in [`notation`](https://github.com/onury/notation) 3.0.6, now the pinned version.
+
+### Security
+- The fixes above close several authorization bypasses. Except for the two that say otherwise, they are in every 3.x version before this one. A policy that now throws when it is loaded, or a check that is now denied, was not applied as written.
+- If your `policy.owner()` compares two optional ids (`ctx.doc?.authorId === ctx.user?.id`), as an example in the docs did, it returns `true` when both are missing. Check that they exist first.
+
 ## 3.1.6 (2026-12-17)
 
 ### Fixed

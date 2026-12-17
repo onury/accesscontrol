@@ -28,7 +28,9 @@ For anything more involved than a field match, use a custom resolver or a
 `.where()` condition:
 
 ```js
-new AccessControl({}, { policy: { owner: (ctx) => ctx.article.authorId === ctx.user.id } });
+new AccessControl({}, { policy: {
+  owner: ({ user, article }) => user?.id != null && user.id === article?.authorId
+} });
 ac.grant('author').where('$.article.status != "locked"').updateOwn('article', ['*']);
 ```
 

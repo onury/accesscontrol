@@ -33,15 +33,26 @@ lookups against the context), provide `policy.owner(ctx)`. It **wins** over
 ```js
 const ac = new AccessControl({}, {
   policy: {
-    owner: (ctx) =>
-      ctx.doc?.authorId === ctx.user?.id ||
-      ctx.doc?.editors?.includes(ctx.user?.id)
+    owner: ({ user, doc }) => {
+      if (user?.id == null || !doc) return undefined; // can't tell
+      return doc.authorId === user.id || Boolean(doc.editors?.includes(user.id));
+    }
   }
 });
 ac.grant('writer').updateOwn('doc', ['*', '!audit']);
 
 ac.can('writer', { user, doc }).updateOwn('doc').granted;
 ```
+
+Return `true` or `false`, and `undefined` when the context doesn't say. Anything
+that isn't a boolean counts as unverified: an `own` grant doesn't apply, a
+`deny own` does. That goes for a promise as well, so an `async` resolver never
+grants; load what it needs first.
+
+:::caution[Two missing ids are equal]
+`ctx.doc?.authorId === ctx.user?.id` is `true` when there is neither a record nor a
+user. Check that both ids are there before comparing them, as above.
+:::
 
 :::note[`any` still satisfies `own`]
 A blanket `any` grant covers an `own` check regardless of ownership — if you can
@@ -55,11 +66,15 @@ ac.can('admin', { user, order }).updateOwn('order').granted; // true
 
 ## When Ownership Can't Be Verified
 
-With a resolver configured but the record (or owner) missing from the context,
+With `ownerField` configured but the record (or owner) missing from the context,
 the check is **denied** under the default `strict.checks: true` — fail closed. The
 same goes when both ids are blank (`null` or `''`): a record without an owner
 isn't a guest's own. A `deny own` rule applies in that case, so nothing it takes
-away comes back for want of a record.
+away comes back for want of a record. Ids are compared with `===`: `'7'` and `7` are
+two different users, and that counts as verified.
+
+A custom `owner()` is asked whatever is missing, so what it answers is up to you.
+When it doesn't answer, `strict.checks` makes no difference: the check is denied.
 
 :::caution[Always load the record for `own` checks]
 ```js
