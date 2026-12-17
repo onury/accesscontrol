@@ -171,4 +171,21 @@ describe('Test Suite: ownership (P4)', () => {
       expect(ac.can('u', { mine: false }).readOwn('emp').attributes).toEqual(['*']);
     }
   });
+
+  test('an owner() that returns a promise that rejects does not end the process', async () => {
+    const unhandled: unknown[] = [];
+    const listen = (reason: unknown) => unhandled.push(reason);
+    process.on('unhandledRejection', listen);
+    const owner = (async () => {
+      throw new Error('db');
+    }) as any;
+    const ac = new AccessControl({}, { policy: { owner } });
+    ac.grant('u').readOwn('p');
+    expect(ac.can('u').readOwn('p').granted).toBe(false);
+    await new Promise((resolve) => {
+      setTimeout(resolve, 10);
+    });
+    process.off('unhandledRejection', listen);
+    expect(unhandled).toEqual([]);
+  });
 });

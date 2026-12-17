@@ -31,6 +31,7 @@ import { extendRole, getRoleHierarchyOf } from './roles.js';
 import {
   type INameOptions,
   isDenyEffect,
+  isMarkedDenied,
   normalizeAccessInfo,
   normalizeAttributes,
   normalizeName,
@@ -60,6 +61,13 @@ export function eachRoleResource(
   });
 }
 
+/** Whether a part of a rule is left out, or is empty as in a column of a table. */
+const isOmitted = (value: unknown): boolean =>
+  value === undefined ||
+  value === null ||
+  isEmptyArray(value) ||
+  (typeof value === 'string' && value.trim() === '');
+
 /**
  * Validates and normalizes a single grant rule (`IGrant`). Any `condition` is
  * compiled to canonical JSON (and validated) using the given path prefix.
@@ -78,12 +86,12 @@ function normalizeGrant(
     });
   }
   const r = raw as Partial<IGrant>;
-  const isDenied = (raw as IAccessInfo).denied === true; // as in an info object
-  const isDeny = isDenyEffect(r.effect, opts, action) || isDenied;
+  const isMarked = isMarkedDenied((raw as IAccessInfo).denied, opts);
+  const isDeny = isDenyEffect(r.effect, opts, action) || isMarked;
   const attributes = normalizeAttributes(r.attributes, isDeny, opts, action);
   const grant: IGrant = { attributes, possession: 'any' };
 
-  if (r.possession !== undefined && r.possession !== null) {
+  if (!isOmitted(r.possession)) {
     const p = String(r.possession).trim();
     if (possessions.indexOf(p) < 0) {
       throw new AccessControlError(`Invalid possession.${detail(safe, p)}`, {
@@ -157,13 +165,6 @@ function normalizeResourceGrants(
   return out;
 }
 
-/** Whether a row of a grants list has no value for a column. */
-const isOmitted = (value: unknown): boolean =>
-  value === undefined ||
-  value === null ||
-  isEmptyArray(value) ||
-  (typeof value === 'string' && value.trim() === '');
-
 /**
  * Inspects/normalizes a flat grants list into an `IGrants` model. Rule rows are
  * committed first; inheritance rows (`{ role, $extend }`) second — so an extended
@@ -175,11 +176,13 @@ const isOmitted = (value: unknown): boolean =>
 function inspectGrantsList(list: IGrantsList, pathPrefix: string, opts: INameOptions): IGrants {
   const grants: IGrants = {};
   const rows = list.filter(Boolean);
+  // a row with no more than a role and an empty `$extend` is for a role without rules
+  const columns = ['resource', 'action', 'attributes', 'condition', 'effect'] as const;
   const isRule = (item: IGrantsListItem) =>
+    item.$extend === undefined ||
     !isOmitted(item.resource) ||
     !isOmitted(item.action) ||
-    item.$extend === undefined ||
-    item.$extend === null;
+    (isOmitted(item.$extend) && columns.some((key) => !isOmitted(item[key])));
 
   rows.filter(isRule).forEach((item) => {
     if (!isOmitted(item.$extend)) {
@@ -426,6 +429,8 @@ function ownsRecord(
 ): boolean | undefined {
   if (typeof options?.owner === 'function') {
     const isOwner: unknown = options.owner(ctx);
+    // a promise is no answer, and no one waits for it: it should not end the process
+    if (isOwner instanceof Promise) isOwner.catch(() => {});
     // anything else (nothing, or a promise) doesn't say
     return typeof isOwner === 'boolean' ? isOwner : undefined;
   }

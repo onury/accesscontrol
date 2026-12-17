@@ -291,6 +291,8 @@ export function normalizeAttributes(
  */
 export function isDenyEffect(value: unknown, opts: INameOptions = {}, action?: string): boolean {
   if (value === undefined || value === null) return false;
+  // an empty column of a table is an omitted one
+  if (typeof value === 'string' && value.trim() === '') return false;
   if (value !== 'grant' && value !== 'deny') {
     throw new AccessControlError(`Invalid effect.${detail(opts.safeErrors !== false, value)}`, {
       code: ecode(opts.errorCodePrefix, ErrorCode.INVALID_GRANT),
@@ -298,6 +300,23 @@ export function isDenyEffect(value: unknown, opts: INameOptions = {}, action?: s
     });
   }
   return value === 'deny';
+}
+
+/**
+ * Checks `denied`, the other way to mark a rule as a deny, whichever way the rule is
+ * written. A database can have it as a number.
+ *
+ * @param value - `true` or `1` for a deny; `false`, `0` or omitted for a grant.
+ * @param [opts] - Safe-errors policy.
+ * @throws {AccessControlError} - If it's anything else.
+ */
+export function isMarkedDenied(value: unknown, opts: INameOptions = {}): boolean {
+  if (value === true || value === 1) return true;
+  if (value === undefined || value === null || value === false || value === 0) return false;
+  throw new AccessControlError(
+    `Invalid "denied", expected a boolean.${detail(opts.safeErrors !== false, value)}`,
+    { code: ecode(opts.errorCodePrefix, ErrorCode.INVALID_GRANT) }
+  );
 }
 
 /**
@@ -321,7 +340,8 @@ export function normalizeAccessInfo(
   const accessInfo = Object.assign({}, access) as IAccessInfo & { effect?: string };
 
   // a deny may be expressed via `denied` (builder) or `effect: 'deny'` (list row)
-  if (isDenyEffect(accessInfo.effect, opts)) accessInfo.denied = true;
+  const isMarked = isMarkedDenied(accessInfo.denied, opts);
+  accessInfo.denied = isDenyEffect(accessInfo.effect, opts) || isMarked;
 
   const roles = toStringArray(accessInfo.role);
   if (roles.length === 0) {
@@ -339,11 +359,7 @@ export function normalizeAccessInfo(
   }
   accessInfo.resource = resources.map((r: string) => normalizeName(r, true, opts));
 
-  accessInfo.attributes = normalizeAttributes(
-    accessInfo.attributes,
-    Boolean(accessInfo.denied),
-    opts
-  );
+  accessInfo.attributes = normalizeAttributes(accessInfo.attributes, accessInfo.denied, opts);
 
   return normalizeActionPossession(accessInfo, opts) as IAccessInfo;
 }

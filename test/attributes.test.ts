@@ -129,8 +129,11 @@ describe('Test Suite: attribute sets', () => {
       many(n, (i) => `*.b${i}`),
       many(n, (i) => `*.*.c${i}`)
     ];
-    expect(subtractAttributes(['*'], rules(6))).toHaveLength(6 ** 3);
-    expect(subtractAttributes(['*'], rules(6))).toContain('a1.b2.c3');
+    expect(subtractAttributes(['*'], rules(4))).toHaveLength(4 ** 3);
+    expect(subtractAttributes(['*'], rules(4))).toContain('a1.b2.c3');
+    // at the limit, and over it
+    expect(subtractAttributes(['*'], rules(10).slice(0, 2))).toHaveLength(100);
+    expect(subtractAttributes(['*'], rules(11).slice(0, 2))).toEqual([]);
     const start = performance.now();
     expect(subtractAttributes(['*'], rules(40))).toEqual([]);
     // rules that have nothing in common are taken at once, however many

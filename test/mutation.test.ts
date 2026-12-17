@@ -21,6 +21,7 @@ import {
   impliedStar,
   isDenyEffect,
   isFilledStringArray,
+  isMarkedDenied,
   normalizeAccessInfo,
   normalizeActionPossession,
   normalizeAttributes,
@@ -818,15 +819,27 @@ describe('Mutation kills: validation util edges (round 2)', () => {
   });
 
   test('isDenyEffect: `grant`, `deny` or omitted, nothing else', () => {
-    expect([undefined, null, 'grant'].map((v) => isDenyEffect(v))).toEqual([false, false, false]);
+    for (const value of [undefined, null, 'grant', '', ' '])
+      expect(isDenyEffect(value)).toBe(false);
     expect(isDenyEffect('deny')).toBe(true);
-    for (const value of ['DENY', 'deny ', 'allow', '', true, 0]) {
+    for (const value of ['DENY', 'deny ', 'allow', true, 0]) {
       const e = grab(() => isDenyEffect(value, VERBOSE, 'read'));
       expect(e.code).toBe(ErrorCode.INVALID_GRANT);
       expect(e.message).toContain('Invalid effect. Got:');
       expect(e.action).toBe('read');
     }
     expect(grab(() => isDenyEffect('x')).message).toBe('Invalid effect.');
+  });
+
+  test('isMarkedDenied: a boolean, as a number too', () => {
+    expect([true, 1].map((v) => isMarkedDenied(v))).toEqual([true, true]);
+    for (const value of [false, 0, undefined, null]) expect(isMarkedDenied(value)).toBe(false);
+    for (const value of ['true', '', 2, {}]) {
+      const e = grab(() => isMarkedDenied(value, VERBOSE));
+      expect(e.code).toBe(ErrorCode.INVALID_GRANT);
+      expect(e.message).toContain('Invalid "denied", expected a boolean. Got:');
+    }
+    expect(grab(() => isMarkedDenied('x')).message).toBe('Invalid "denied", expected a boolean.');
   });
 });
 

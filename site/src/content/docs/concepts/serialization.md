@@ -6,8 +6,8 @@ description: The two grants shapes (object & flat list) with basic and complex J
 AccessControl is storage‑agnostic and runs in memory. The grants model is plain
 JSON in two interchangeable shapes, so you can persist it as a JSONB blob or as
 relational rows and rebuild it on boot: the result decides every check the same way.
-(One exception: in an object written by hand, two unconditional grants for the same
-action and possession are united. In a list, the last one replaces the others. The
+(One exception: in an object written by hand, two grants for the same action and
+possession, with the same condition or none, are united. In a list, the last one replaces the others. The
 chain never makes two.)
 
 :::tip[The one‑call way: `snapshot()` ⇄ `restore()`]
@@ -135,6 +135,7 @@ grant via a `/`‑qualified name.
     "possession": "own", "attributes": ["*"], "effect": "deny" },
   { "role": "staff", "resource": "content/article", "action": "read",
     "possession": "any", "attributes": ["title", "body"] },
+  { "role": "user", "$extend": [] },
   { "role": "author", "$extend": ["user"] },
   { "role": "moderator", "$extend": ["author"] }
 ]
@@ -163,8 +164,9 @@ await db.savePolicy(JSON.stringify(snap));
 const ac = new AccessControl().restore(await db.loadPolicy());
 ```
 
-`restore()` is a **full replace**: it `reset()`s the instance, then re‑applies
-each section through its normal validated path. So the instance ends up **exactly
+`restore()` is a **full replace**: it builds the model aside, each section through
+its normal validated path, and puts it in place when all of it is valid. If it isn't,
+the instance stays as it was. So after a restore the instance ends up **exactly
 equal** to the snapshot — call it on a fresh *or* a populated instance, the result
 is the same:
 

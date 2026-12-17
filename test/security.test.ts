@@ -10,6 +10,7 @@
  *  is a vulnerability, not a bug.
  */
 
+import { runInNewContext } from 'node:vm';
 import { AccessControl } from '../src/index.js';
 
 /** Runs `fn`, returns the thrown error (fails if it doesn't throw). */
@@ -772,14 +773,14 @@ describe('Adversarial: a rule means the same however it is written, or it is ref
 
   test('an unknown `effect` is refused in every form, never read as a grant', () => {
     const row = { role: 'u', resource: 'p', action: 'read:any' };
-    for (const effect of ['DENY', 'Deny', 'deny ', 'denied', '', true]) {
+    for (const effect of ['DENY', 'Deny', 'deny ', 'denied', true]) {
       expect(grab(list([{ ...row, effect }])).code).toBe('INVALID_GRANT');
       expect(grab(list({ u: { p: { read: [{ effect }] } } })).code).toBe('INVALID_GRANT');
       expect(grab(() => new AccessControl().grant({ ...row, effect } as any)).code).toBe(
         'INVALID_GRANT'
       );
     }
-    for (const effect of [undefined, null, 'grant']) {
+    for (const effect of [undefined, null, 'grant', '']) {
       expect(
         list([{ ...row, effect }])()
           .can('u')
@@ -1042,6 +1043,19 @@ describe('Adversarial: what a policy is made of can not be changed or lost on th
       expect(list([row, { role: 'w', $extend }])().getGrants().w).toEqual({});
       expect(list({ w: { $extend } })().getGrants()).toEqual({ w: {} });
     }
+    // a role without rules, as from a join: nothing but its name
+    const empties = { resource: null, action: null, attributes: null, effect: null };
+    const joined = list([
+      { role: 'w', ...empties, $extend: null },
+      row,
+      { role: 'v', $extend: ['w', 'u'] }
+    ])();
+    expect(joined.getGrants().w).toEqual({});
+    expect(joined.can('v').readAny('p').granted).toBe(true);
+    for (const part of [{ attributes: ['x'] }, { effect: 'deny' }, { condition: '$.x == 1' }]) {
+      const e = grab(list([{ role: 'w', ...empties, $extend: null, ...part }]));
+      expect(e.message).toBe('Invalid resource(s).');
+    }
     // a role without rules is in the list too, so the ones that extend it can be loaded
     const bare = new AccessControl();
     bare.grant('base').grant('v').extend('base');
@@ -1087,6 +1101,19 @@ describe('Adversarial: what a policy is made of can not be changed or lost on th
     expect(grab(() => ac.check({ ...row, possession: 'own' } as any)).code).toBe('INVALID_ACTION');
   });
 
+  test('action() keeps the possession of the info object it follows, once', () => {
+    const ac = new AccessControl();
+    ac.grant({ role: 'u', resource: 'p', possession: 'own' } as any)
+      .action('update')
+      .action('read');
+    expect((ac.getGrants().u as any).p.update[0].possession).toBe('own');
+    expect((ac.getGrants().u as any).p.read[0].possession).toBe('any');
+    const chain = () =>
+      new AccessControl().grant({ role: 'u', resource: 'p', possession: 'own' } as any);
+    expect(grab(() => chain().action('update:any')).code).toBe('INVALID_ACTION');
+    chain().updateAny(); // it says so itself
+  });
+
   test('a check refuses a possession with a typo in every form, and tryCan() denies it', () => {
     const ac = list([row])();
     for (const action of ['read:', 'read:own:x', 'read:OWN']) {
@@ -1095,6 +1122,7 @@ describe('Adversarial: what a policy is made of can not be changed or lost on th
         'INVALID_ACTION'
       );
       expect(ac.tryCan('u').do(action, 'p').granted).toBe(false);
+      expect(ac.tryCan('u').do(action, 'p').possession).toBe('any');
     }
     expect(ac.can('u').action('read: any ', 'p').granted).toBe(true);
   });
@@ -1112,16 +1140,32 @@ describe('Adversarial: what a policy is made of can not be changed or lost on th
     ac.grant(deny).readAny('p');
     expect(ac.can('u').readAny('p').granted).toBe(false);
     // so is `denied`, in every form
-    const denied = { ...row, denied: true } as any;
-    for (const same of [
-      list([row, denied])(),
-      list({ u: { p: { read: [{}, { denied: true }] } } })()
+    for (const [value, granted] of [
+      [true, false],
+      [1, false],
+      [false, true],
+      [0, true],
+      [null, true]
     ]) {
-      expect(same.can('u').readAny('p').granted).toBe(false);
+      const denied = { ...row, denied: value } as any;
+      const chained = list([row])();
+      chained.grant(denied);
+      for (const same of [
+        list([row, denied])(),
+        list({ u: { p: { read: [{}, { denied: value }] } } })(),
+        chained
+      ]) {
+        expect(same.can('u').readAny('p').granted, String(value)).toBe(granted);
+      }
     }
-    const chained = list([row])();
-    chained.grant(denied);
-    expect(chained.can('u').readAny('p').granted).toBe(false);
+    const typo = { ...row, denied: 'yes' } as any;
+    for (const make of [
+      list([typo]),
+      list({ u: { p: { read: [{ denied: 'yes' }] } } }),
+      () => new AccessControl().grant(typo)
+    ]) {
+      expect(grab(make).code).toBe('INVALID_GRANT');
+    }
     expect(grab(() => ac.grant({ role: 'u', effect: 'DENY' } as any)).code).toBe('INVALID_GRANT');
   });
 
@@ -1228,6 +1272,8 @@ describe('Adversarial: what a policy is made of can not be changed or lost on th
       ['role', '!=', 'guest'],
       ['a', 'in', ['a', 'b']],
       { not: ['env', '==', 'dev'] },
+      '[$.env] != "dev"',
+      [['$.env'], '!=', 'dev'],
       { and: ['$.x == 1', 'env != dev'] }
     ] as any[]) {
       const ac = new AccessControl();
@@ -1241,6 +1287,29 @@ describe('Adversarial: what a policy is made of can not be changed or lost on th
     ac.require('admin in $.roles').require(['x', 'in', ['$.a', '$.b']]);
     ac.grant('u').readAny('p');
     expect(ac.can('u', { a: 'x', b: 'y' }).readAny('p').granted).toBe(false);
+  });
+
+  test('a comparison to a list, and an empty combinator, always hold or never do', () => {
+    for (const condition of [
+      '$.role != [guest, banned]',
+      '$.role == [guest]',
+      '$.role > [1]',
+      ['$.role', 'contains', ['a']]
+    ] as any[]) {
+      const e = grab(() => new AccessControl().require(condition));
+      expect(e.code).toBe('INVALID_CONDITION');
+      expect(e.message).toContain('can\'t compare to a list. Use "in" or "not in".');
+    }
+    for (const key of ['and', 'or']) {
+      const e = grab(() => new AccessControl().require({ [key]: [] }));
+      expect(e.code).toBe('INVALID_CONDITION');
+      expect(e.message).toBe(`"${key}" expects at least one condition.`);
+    }
+    const ac = new AccessControl();
+    ac.require([['a', 'b'], 'contains', '$.role']).require('$.n between [1, 5]');
+    ac.grant('u').readAny('p');
+    expect(ac.can('u', { role: 'a', n: 3 }).readAny('p').granted).toBe(true);
+    expect(ac.can('u', { role: 'x', n: 3 }).readAny('p').granted).toBe(false);
   });
 
   test('`in` is for a list: anything else never holds, so it is refused', () => {
@@ -1295,6 +1364,43 @@ describe('Adversarial: what a policy is made of can not be changed or lost on th
     other.lock();
     expect(other.isLocked).toBe(true);
     expect(Object.isFrozen(args)).toBe(false);
+    // one in a rule is frozen with it, so it can't be changed
+    const limits = new (class Limits {
+      max = 5;
+    })();
+    const rule = new AccessControl();
+    rule.defineCondition('max', async (ctx: any, a: any) => ctx.n <= a.max);
+    rule.grant('u').where({ fn: 'max', args: limits }).readAny('p').lock();
+    expect(() => {
+      limits.max = 100;
+    }).toThrow(TypeError);
+    expect(await rule.can('u', { n: 50 }).readAny('p').grantedAsync).toBe(false);
+  });
+
+  test('a condition that is an instance, or of another realm, is stored as our own object', async () => {
+    class Condition {
+      fn = 'no';
+      args = { a: [1] };
+    }
+    const other = runInNewContext("({ fn: 'no', args: { a: [1] } })");
+    for (const condition of [new Condition(), other]) {
+      for (const isGate of [true, false]) {
+        const ac = new AccessControl();
+        ac.defineCondition('no', async () => false).defineCondition('yes', async () => true);
+        if (isGate) ac.require(condition).grant('u').readAny('p');
+        else ac.grant('u').where(condition).readAny('p');
+        ac.lock();
+        condition.fn = 'yes';
+        condition.args.a.push(2);
+        expect(await ac.can('u').readAny('p').grantedAsync).toBe(false);
+        const stored: any = isGate
+          ? ac.getRequirements().global[0]
+          : (ac.getGrants().u as any).p.read[0].condition;
+        expect(stored).toEqual({ fn: 'no', args: { a: [1] } });
+        condition.fn = 'no';
+        condition.args.a.length = 1;
+      }
+    }
   });
 
   test('a condition object says one thing: a second combinator is refused, not dropped', () => {
@@ -1372,11 +1478,16 @@ describe('Adversarial: what permission.filter() leaves readable', () => {
     expect(filter(['*'], ['*["it\'s"]'], { a: { "it's": 1, id: 2 } })).toEqual({ a: { id: 2 } });
   });
 
-  test('the data is never changed, an object that is not copied included', () => {
+  test('the data is never changed: a part of an object that is not copied can not be denied', () => {
     const error = Object.assign(new Error('x'), { config: { token: 't' } });
-    const result = filter(['*'], ['error.config'], { error });
-    expect(result.error).toBeInstanceOf(Error);
-    expect(result.error.config).toBeUndefined();
+    for (const denied of [['error.config'], ['error.message'], ['*.config']]) {
+      expect(() => filter(['*'], denied, { error })).toThrow('Cannot exclude a part of a value');
+    }
     expect(error.config).toEqual({ token: 't' });
+    expect(filter(['*'], ['error'], { error, id: 1 })).toEqual({ id: 1 });
+    expect(filter(['id', 'error.message'], ['x'], { error, id: 1 })).toEqual({
+      id: 1,
+      error: { message: 'x' }
+    });
   });
 });

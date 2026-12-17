@@ -69,7 +69,8 @@ export function toStringArray(value: unknown): string[] {
 function isPlainObject(value: unknown): value is object {
   if (type(value) !== 'object') return false;
   const proto = Object.getPrototypeOf(value);
-  return proto === null || proto === Object.prototype;
+  // the one that has no prototype itself is `Object.prototype`, of this or another realm
+  return proto === null || Object.getPrototypeOf(proto) === null;
 }
 
 /**
@@ -165,14 +166,14 @@ export function subtractArray(arrA: string[], arrB: string[]): string[] {
  * values alike, freezing children before the container.
  *
  * @param o - Value to deep-freeze.
+ * @param [isPlainOnly=false] - Whether to leave the instances of classes in it alone.
  * @returns The same value, now deeply frozen.
  */
-export function deepFreeze<T>(o: T): T {
+export function deepFreeze<T>(o: T, isPlainOnly: boolean = false): T {
   if (o === null || typeof o !== 'object') return o;
-  // an instance of a class in a condition's `args` is the caller's own
-  if (!Array.isArray(o) && !isPlainObject(o)) return o;
+  if (isPlainOnly && !Array.isArray(o) && !isPlainObject(o)) return o;
   for (const key of Object.getOwnPropertyNames(o)) {
-    deepFreeze((o as Record<string, unknown>)[key]);
+    deepFreeze((o as Record<string, unknown>)[key], isPlainOnly);
   }
   return Object.freeze(o);
 }

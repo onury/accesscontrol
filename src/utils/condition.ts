@@ -372,7 +372,8 @@ function validateIpMembers(members: unknown[], cx: CompileCx): void {
 function validateOperands(leaf: ConditionLeaf, pathPrefix: string, cx: CompileCx): void {
   const [lhs, op, rhs] = leaf;
   const isRead = (value: unknown) => typeof value === 'string' && isPath(value, pathPrefix);
-  if (![lhs, rhs].flat().some(isRead)) {
+  // (a path in a list on the left is not read)
+  if (![lhs].concat(rhs).some(isRead)) {
     throw compileError(
       cx,
       `Invalid condition, nothing in it is read from the context. A path starts with "${pathPrefix}.".`,
@@ -381,6 +382,9 @@ function validateOperands(leaf: ConditionLeaf, pathPrefix: string, cx: CompileCx
   }
   if (op === 'in' && !Array.isArray(rhs) && !isRead(rhs)) {
     throw compileError(cx, '"in" expects a list, or a path to one.', leaf);
+  }
+  if (Array.isArray(rhs) && op !== 'in' && op !== 'between') {
+    throw compileError(cx, `"${op}" can't compare to a list. Use "in" or "not in".`, leaf);
   }
 }
 
@@ -509,7 +513,17 @@ export function compileCondition(
         { code: ic }
       );
     }
-    if ('fn' in node) return copyOf(node) as ConditionJSON; // custom fn — passthrough
+    // custom fn — passthrough, as an object of our own
+    if ('fn' in node) {
+      const { fn, args } = node;
+      return (args === undefined ? { fn } : { fn, args: copyOf(args) }) as ConditionJSON;
+    }
+    for (const key of ['and', 'or']) {
+      if (Array.isArray(node[key]) && (node[key] as unknown[]).length === 0) {
+        // it would always hold, or never
+        throw new AccessControlError(`"${key}" expects at least one condition.`, { code: ic });
+      }
+    }
     if ('and' in node) {
       if (!Array.isArray(node.and))
         throw new AccessControlError('"and" expects an array.', { code: ic });

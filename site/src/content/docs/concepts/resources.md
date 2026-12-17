@@ -85,6 +85,10 @@ ac.deny('user').updateAny('account', ['contacts.phone', 'contacts[*].phone']);
 ```
 
 An allow-list has no such gap: what it doesn't name is left out, whatever its shape.
+
+This is for plain data. What isn't (an `Error`, a `Map`) is returned as it is, and
+`filter()` throws if an attribute denies a property of it. The entries of a `Map` or a
+`Set` are not properties, so they aren't filtered.
 :::
 
 ## Categories

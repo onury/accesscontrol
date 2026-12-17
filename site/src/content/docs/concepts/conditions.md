@@ -192,8 +192,8 @@ thing is validated on the way in regardless of which form you used.
 
 A string is **one** comparison. `'$.role != "guest" && $.active == true'` throws; combine
 them as `{ and: ['$.role != "guest"', '$.active == true'] }`. A literal that has `&&`,
-`||` or a comparison operator in it, or a quote after its first word, needs quotes
-around all of it.
+`||` or a comparison operator in it, or a quote, a bracket or a path after its first
+word, needs quotes around all of it.
 
 :::caution[The type comes from the *token*, not the field — quote when in doubt]
 A plain alphabetic value needs no quotes: `'$.status != locked'` is the idiomatic

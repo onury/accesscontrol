@@ -24,6 +24,7 @@ export function lockAC(ac: AccessControl) {
     throw new AccessControlError(`Could not lock grants: ${typeof _ac._grants}`, { code });
   }
 
-  deepFreeze(_ac._requirements);
+  // an instance in the `args` of a gate is the caller's own, and may well be live
+  deepFreeze(_ac._requirements, true);
   _ac._isLocked = locked;
 }

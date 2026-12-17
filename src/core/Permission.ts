@@ -93,10 +93,7 @@ export class Permission {
       roles: toStringArray(q.role),
       resource: q.resource ?? '',
       action: action.split(':')[0],
-      possession:
-        (q.possession as 'own' | 'any' | undefined) ??
-        (action.split(':')[1] as 'own' | 'any' | undefined) ??
-        'any'
+      possession: requestedPossession(q)
     };
     // Resolve eagerly so validation/strict errors surface at the call site, as
     // before — except a custom/async `{ fn }` condition, which defers to the
@@ -328,4 +325,10 @@ export class Permission {
       action: parts[0]
     });
   }
+}
+
+/** The possession a query asks for; `any` if it's not a valid one (which is refused). */
+function requestedPossession(query: IQueryInfo): 'own' | 'any' {
+  const possession = query.possession || String(query.action ?? '').split(':')[1];
+  return String(possession).trim() === 'own' ? 'own' : 'any';
 }

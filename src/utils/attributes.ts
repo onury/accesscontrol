@@ -127,9 +127,9 @@ export function subtractAttributes(allowed: string[], denials: string[][]): stri
 
 /**
  * What several rules all leave alone is each exception of one narrowed to each of the
- * others', so their numbers multiply. Up to this many, that adds little to a check.
+ * others', so their numbers multiply. Up to this many, that adds about 2 ms to a check.
  */
-const MAX_EXCEPTIONS = 500;
+const MAX_EXCEPTIONS = 100;
 
 /** Puts the rules that have nothing in common together: they can be taken at once. */
 function batchesOf(rules: Denied[][]): Denied[][] {

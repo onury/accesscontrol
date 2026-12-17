@@ -11,6 +11,7 @@ import {
   type INameOptions,
   isDenyEffect,
   isInfoFulfilled,
+  isMarkedDenied,
   lockAC,
   normalizeActionPossession,
   normalizeAttributes,
@@ -34,6 +35,9 @@ export class Access {
    * contract) can never silently drop an attached schedule.
    */
   protected _during: string[] = [];
+
+  /** Possession of an info object without an action, for the `.action()` that follows. */
+  protected _possession?: Possession | string;
 
   /** Main grants object. */
   protected _ac: AccessControl;
@@ -82,7 +86,8 @@ export class Access {
       // should directly commit it to grants.
       // it's a copy: the object is the caller's, who may use it again.
       const info = roleOrInfo as IAccessInfo & { effect?: unknown };
-      const isDeny = isDenyEffect(info.effect, this._nameOpts) || info.denied === true;
+      const isMarked = isMarkedDenied(info.denied, this._nameOpts);
+      const isDeny = isDenyEffect(info.effect, this._nameOpts) || isMarked;
       this._ = copyOf({ ...info, denied: denied || isDeny });
       if (isInfoFulfilled(this._)) {
         commitToGrants(this._grants, this._, this._pathPrefix, this._nameOpts);
@@ -97,6 +102,8 @@ export class Access {
         // so did the condition. on a deny, it would let the next one through where it
         // doesn't hold; a grant keeps it, as it would allow more without.
         if (this.denied) this._.condition = undefined;
+      } else {
+        this._possession = info.possession;
       }
     } else if (roleOrInfo !== undefined) {
       // undefined is allowed (`roleOrInfo` can be omitted) but throw if
@@ -280,7 +287,8 @@ export class Access {
    * ac.grant('author').action('publish:own', 'article', ['*']);  // ownership-gated
    */
   action(actionSpec: string, resource?: string | string[], attributes?: string | string[]): Access {
-    const info = normalizeActionPossession({ action: String(actionSpec) }, this._nameOpts);
+    const given = { action: String(actionSpec), possession: this._possession } as IAccessInfo;
+    const info = normalizeActionPossession(given, this._nameOpts);
     const possession = info.possession as Possession;
     return this._prepareAndCommit(info.action as Action, possession, resource, attributes);
   }
@@ -565,6 +573,7 @@ export class Access {
     this._.attributes = undefined;
     this._.condition = undefined;
     this._during = [];
+    this._possession = undefined;
 
     return this;
   }

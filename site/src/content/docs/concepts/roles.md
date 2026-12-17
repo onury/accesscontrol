@@ -71,7 +71,13 @@ ac.deny('moderator').readAny('post', ['meta.*', '!meta.tags']); // all of meta b
 ```
 
 With several denies, only what every one of them leaves alone is still granted. And a
-`deny` that names the same attribute both ways (`['title', '!title']`) denies it.
+`deny` that names the same attribute both ways (`['title', '!title']`) denies it. An
+exception only counts for a looser attribute of the same rule that covers it: in
+`['secret', '!*.public']`, `secret.public` is denied.
+
+Keep the exceptions few where denies overlap. What two of them both leave alone is each
+combination of their exceptions, and past 100 combinations the check stops working
+them out: these attributes are then denied.
 
 :::note[Deny and possession]
 An `any` grant also satisfies an `own` check, and a `deny any` takes from both.
