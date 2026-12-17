@@ -12,10 +12,10 @@ import {
 import {
   detail,
   ecode,
+  fieldsOf,
   hasDefined,
   impliedStar,
   isFilledStringArray,
-  ownFields,
   toStringArray,
   type
 } from './generic.js';
@@ -340,7 +340,7 @@ export function normalizeAccessInfo(
       code: ecode(opts.errorCodePrefix, ErrorCode.INVALID_GRANT)
     });
   }
-  const accessInfo = ownFields(access) as IAccessInfo & { effect?: string };
+  const accessInfo = fieldsOf(access) as IAccessInfo & { effect?: string };
 
   // a deny may be expressed via `denied` (builder) or `effect: 'deny'` (list row)
   const isMarked = isMarkedDenied(accessInfo.denied, opts);

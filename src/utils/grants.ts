@@ -26,7 +26,7 @@ import {
   evaluateConditionAsync
 } from './condition.js';
 import { EXTEND_KEY, GROUP_SEPARATOR } from './constants.js';
-import { detail, eachKey, ecode, isEmptyArray, ownFields, toStringArray, type } from './generic.js';
+import { detail, eachKey, ecode, fieldsOf, isEmptyArray, toStringArray, type } from './generic.js';
 import { extendRole, getRoleHierarchyOf } from './roles.js';
 import {
   type INameOptions,
@@ -92,7 +92,7 @@ function normalizeGrant(
       action
     });
   }
-  const r = ownFields(raw as object) as Partial<IGrant>;
+  const r = fieldsOf(raw as object) as Partial<IGrant>;
   const isMarked = isMarkedDenied((r as IAccessInfo).denied, opts);
   const isDeny = isDenyEffect(r.effect, opts, action) || isMarked;
   const attributes = normalizeAttributes(r.attributes, isDeny, opts, action);
@@ -184,7 +184,7 @@ function inspectGrantsList(list: IGrantsList, pathPrefix: string, opts: INameOpt
   const grants: IGrants = {};
   const rows = list
     .filter(Boolean)
-    .map((item) => (type(item) === 'object' ? ownFields(item) : item));
+    .map((item) => (type(item) === 'object' ? fieldsOf(item) : item));
   // a row with no more than a role and an empty `$extend` is for a role without rules
   const columns = [
     'resource',
@@ -214,7 +214,11 @@ function inspectGrantsList(list: IGrantsList, pathPrefix: string, opts: INameOpt
     // it would be dropped, and the inheritance wider than written
     const isDenied =
       isDenyEffect(item.effect, opts) || isMarkedDenied((item as IAccessInfo).denied, opts);
-    const isLimited = !isOmitted(item.possession) || !isOmitted(item.attributes);
+    // (`any` and all attributes say what the inheritance does)
+    const isAll = (value: unknown) => toStringArray(value).join() === '*';
+    const isLimited =
+      (!isOmitted(item.possession) && String(item.possession).trim() !== 'any') ||
+      (!isOmitted(item.attributes) && !isAll(item.attributes));
     if (!isNoCondition(item.condition) || isDenied || isLimited) {
       throw new AccessControlError(
         'Invalid grants list. A row is either a rule or has "$extend", not both.',

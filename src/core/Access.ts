@@ -7,6 +7,7 @@ import {
   copyOf,
   ecode,
   extendRole,
+  fieldsOf,
   hasValidNames,
   type INameOptions,
   isDenyEffect,
@@ -77,7 +78,8 @@ export class Access {
     if (typeof roleOrInfo === 'string' || Array.isArray(roleOrInfo)) {
       this.role(roleOrInfo);
     } else if (type(roleOrInfo) === 'object') {
-      if (Object.keys(roleOrInfo as IAccessInfo).length === 0) {
+      const info = fieldsOf(roleOrInfo as IAccessInfo & { effect?: unknown });
+      if (Object.keys(info).length === 0) {
         throw new AccessControlError('Invalid IAccessInfo: {}', {
           code: ecode(this._nameOpts.errorCodePrefix, ErrorCode.INVALID_GRANT)
         });
@@ -85,9 +87,9 @@ export class Access {
       // if an IAccessInfo instance is passed and it has 'action' defined, we
       // should directly commit it to grants.
       // it's a copy: the object is the caller's, who may use it again.
-      const info = roleOrInfo as IAccessInfo & { effect?: unknown };
       const isMarked = isMarkedDenied(info.denied, this._nameOpts);
       const isDeny = isDenyEffect(info.effect, this._nameOpts) || isMarked;
+      // (its fields as they read: an inherited one narrows the rule)
       this._ = copyOf({ ...info, denied: denied || isDeny });
       if (isInfoFulfilled(this._)) {
         commitToGrants(this._grants, this._, this._pathPrefix, this._nameOpts);

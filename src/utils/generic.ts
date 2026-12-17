@@ -73,13 +73,33 @@ function isPlainObject(value: unknown): value is object {
   return proto === null || Object.getPrototypeOf(proto) === null;
 }
 
+/** The fields that a rule, a grants-list row or an info object can have. */
+const RULE_FIELDS = [
+  'role',
+  'resource',
+  'action',
+  'possession',
+  'attributes',
+  'condition',
+  'effect',
+  'denied',
+  '$extend'
+] as const;
+
 /**
- * Gets the own enumerable fields of an object, as a new one: what its prototype has is
- * not a part of a rule, and a `__proto__` key is kept as a field, never a prototype.
+ * Gets the fields of a rule as a new object, each read as it reads: also from the
+ * prototype or a getter, since each of them only narrows the rule (a deny, a
+ * condition, `own`), and dropping one would widen it. A `__proto__` key is not one of
+ * them, so it can't set a prototype either.
  * @param object
  */
-export function ownFields<T extends object>(object: T): T {
-  return Object.fromEntries(Object.entries(object)) as T;
+export function fieldsOf<T extends object>(object: T): T {
+  const fields: Record<string, unknown> = {};
+  RULE_FIELDS.forEach((key) => {
+    const value = (object as Record<string, unknown>)[key];
+    if (value !== undefined) fields[key] = value;
+  });
+  return fields as T;
 }
 
 /**

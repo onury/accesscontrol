@@ -1578,7 +1578,7 @@ describe('Adversarial: a call that is refused changes nothing, and a check asks 
     });
   });
 
-  test('a rule and a condition are what their own fields say, not their prototype', async () => {
+  test('a rule is what its fields say, inherited ones too; a condition object only its own', async () => {
     const ac = new AccessControl();
     ac.defineCondition('yes', () => true);
     // an object that looks empty is not a condition
@@ -1587,15 +1587,34 @@ describe('Adversarial: a call that is refused changes nothing, and a check asks 
         'Invalid condition'
       );
     }
-    const rule = Object.assign(Object.create({ effect: 'deny', condition: '$.a == 1' }), {
-      role: 'u',
-      resource: 'p',
-      action: 'read'
+    // each field of a rule narrows it, so none is dropped: a deny, `own`, a condition
+    const row = (proto: object) =>
+      Object.assign(Object.create(proto), { role: 'u', resource: 'p', action: 'read' });
+    ac.setGrants({
+      u: {
+        p: { read: [{ attributes: ['*'] }, Object.create({ effect: 'deny', attributes: ['*'] })] }
+      }
     });
-    ac.setGrants([rule]);
-    expect(ac.getGrantsList()).toEqual([
-      { role: 'u', resource: 'p', action: 'read', possession: 'any', attributes: ['*'] }
-    ]);
+    expect(ac.can('u').readAny('p').granted).toBe(false);
+    for (const proto of [{ possession: 'own' }, { condition: '$.a == 1' }]) {
+      ac.setGrants([row(proto)]);
+      expect(ac.can('u').readAny('p').granted).toBe(false);
+    }
+    class Rule {
+      role = 'u';
+      resource = 'p';
+      action = 'read';
+      get attributes(): string[] {
+        return ['*', '!secret'];
+      }
+    }
+    ac.setGrants([new Rule() as any]);
+    expect(ac.can('u').readAny('p').attributes).toEqual(['*', '!secret']);
+    // and in an info object
+    ac.reset();
+    ac.grant(row({ possession: 'own', attributes: ['title'] }));
+    expect(ac.can('u').readAny('p').granted).toBe(false);
+    expect(ac.getGrantsList()[0]).toMatchObject({ possession: 'own', attributes: ['title'] });
     // a `__proto__` key from JSON is a field, which no rule has
     ac.reset();
     ac.grant(
@@ -1625,7 +1644,7 @@ describe('Adversarial: a call that is refused changes nothing, and a check asks 
     expect(calls).toBe(2);
   });
 
-  test('a row with $extend has nothing else of a rule: possession and attributes are refused', () => {
+  test('a row with $extend has nothing else of a rule: a possession or attributes that limit it are refused', () => {
     const ac = new AccessControl();
     const base = { role: 'u', resource: 'p', action: 'read' };
     for (const extra of [
@@ -1637,8 +1656,13 @@ describe('Adversarial: a call that is refused changes nothing, and a check asks 
         'A row is either a rule or has "$extend"'
       );
     }
-    // empty, as in a column of a table, they are fine
-    ac.setGrants([base, { role: 'v', $extend: ['u'], possession: '', attributes: [] } as any]);
-    expect(ac.tryCan('v').readAny('p').granted).toBe(true);
+    // empty, as in a column of a table, they are fine; and so is what says all of it
+    for (const extra of [
+      { possession: '', attributes: [] },
+      { possession: 'any', attributes: '*' }
+    ]) {
+      ac.setGrants([base, { role: 'v', $extend: ['u'], ...extra } as any]);
+      expect(ac.tryCan('v').readAny('p').granted).toBe(true);
+    }
   });
 });
