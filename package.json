@@ -87,11 +87,11 @@
     "@biomejs/biome": "^2.6.11",
     "@stryker-mutator/core": "^9.6.1",
     "@stryker-mutator/vitest-runner": "^9.6.1",
-    "@types/node": "^25.9.3",
-    "@vitest/coverage-istanbul": "^4.1.11",
-    "biome-config-oy": "^1.0.0",
+    "@types/node": "^25.9.13",
+    "@vitest/coverage-istanbul": "^4.1.12",
+    "biome-config-oy": "^1.1.0",
     "tsconfig-oy": "^2.0.0",
     "typescript": "^6.0.3",
-    "vitest": "^4.1.11"
+    "vitest": "^4.1.12"
   }
 }
