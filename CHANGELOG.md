@@ -3,7 +3,7 @@
 All notable changes to this project will be documented in this file. The format is based on [Keep a Changelog](http://keepachangelog.com/en/1.0.0/) and this project adheres to [Semantic Versioning](http://semver.org).
 
 
-## Unreleased
+## 3.1.7 (2026-12-18)
 
 ### Fixed
 - `action()` and `do()` now check the possession. Since 3.1.6, a typo in it was read as `any`: `ac.grant('u').action('update: own', 'post')` let the role update everyone's posts. The named methods (`updateOwn()` etc.) were not affected.
