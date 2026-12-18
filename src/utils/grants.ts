@@ -183,9 +183,12 @@ function normalizeResourceGrants(
  */
 function inspectGrantsList(list: IGrantsList, pathPrefix: string, opts: INameOptions): IGrants {
   const grants: IGrants = {};
-  const rows = list
-    .filter(Boolean)
-    .map((item) => (typeof item === 'object' ? ruleFieldsOf(item, opts) : item));
+  const rows = list.filter(Boolean).map((item) => {
+    if (typeof item !== 'object') return item;
+    const fields = ruleFieldsOf(item, opts);
+    // a row that is not a plain object goes on as it is, to be refused as such
+    return type(item) === 'object' ? fields : item;
+  });
   // a row with no more than a role and an empty `$extend` is for a role without rules
   const columns = [
     'resource',

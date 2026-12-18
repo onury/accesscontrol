@@ -87,17 +87,16 @@ const RULE_FIELDS = [
 ] as const;
 
 /**
- * Gets the name of a field of a rule that the object has, but not as a value of its own
- * that a copy keeps: from a prototype, a getter, or not enumerable. Or `__proto__` if
- * it has a key of that name.
+ * Gets the name of a field of a rule that the object has, but not as one of its own
+ * that a copy keeps: from a prototype (a getter of its class too), or not enumerable.
+ * Or `__proto__` if it has a key of that name.
  * @param object
  */
 export function inheritedFieldOf(object: object): string | undefined {
   if (Object.hasOwn(object, '__proto__')) return '__proto__';
   return RULE_FIELDS.find((key) => {
     if (!(key in object)) return false;
-    const own = Object.getOwnPropertyDescriptor(object, key);
-    return !own?.enumerable || !('value' in own);
+    return !Object.getOwnPropertyDescriptor(object, key)?.enumerable;
   });
 }
 

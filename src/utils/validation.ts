@@ -341,7 +341,7 @@ export function ruleFieldsOf<T extends object>(object: T, opts: INameOptions): T
   const key = inheritedFieldOf(object);
   if (key !== undefined) {
     throw new AccessControlError(
-      `Invalid grant rule. Its fields must be values of its own, not of a prototype, a getter or hidden.${detail(opts.safeErrors !== false, key)}`,
+      `Invalid grant rule. Its fields must be its own and enumerable, not of a prototype or hidden.${detail(opts.safeErrors !== false, key)}`,
       { code: ecode(opts.errorCodePrefix, ErrorCode.INVALID_GRANT) }
     );
   }

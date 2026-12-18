@@ -1591,7 +1591,7 @@ describe('Adversarial: a call that is refused changes nothing, and a check asks 
     const rule = { role: 'u', resource: 'p', action: 'read' };
     const inherited = (proto: object, own: object = rule) =>
       Object.assign(Object.create(proto), own);
-    const refused = 'Its fields must be values of its own';
+    const refused = 'Its fields must be its own and enumerable';
     for (const proto of [
       { possession: 'own' },
       { attributes: ['x'] },
@@ -1607,17 +1607,18 @@ describe('Adversarial: a call that is refused changes nothing, and a check asks 
     expect(() => ac.grant(inherited({ role: 'admin' }, { resource: 'p', action: 'read' }))).toThrow(
       refused
     );
-    // nor hidden, or a getter of its own: a copy would lose it
+    // nor hidden: a copy would lose it. a getter of its own is read once, into the copy
     const hidden = Object.defineProperty({ ...rule }, 'denied', { value: true });
     expect(() => ac.grant(hidden)).toThrow(refused);
-    expect(() =>
-      ac.grant({
-        ...rule,
-        get possession() {
-          return 'own';
-        }
-      } as any)
-    ).toThrow(refused);
+    ac.grant({
+      ...rule,
+      resource: 'q',
+      get possession() {
+        return 'own';
+      }
+    } as any);
+    expect(ac.getGrantsList().find((r) => r.resource === 'q')?.possession).toBe('own');
+    ac.reset();
     // an inheritance row too, one with a type tag, and a row that is no object at all
     expect(() => ac.setGrants([rule, inherited({ $extend: ['u'] }, { role: 'v' })])).toThrow(
       refused
@@ -1625,6 +1626,11 @@ describe('Adversarial: a call that is refused changes nothing, and a check asks 
     const tagged = inherited({ $extend: ['u'] }, { role: 'v', [Symbol.toStringTag]: 'Row' });
     expect(() => ac.setGrants([rule, tagged])).toThrow(refused);
     expect(() => ac.setGrants(['u' as any])).toThrow('Invalid IAccessInfo');
+    // nor one that is not a plain object, with the fields of a rule
+    for (const odd of [[], new Date(0), new Map(), { [Symbol.toStringTag]: 'Grant' }]) {
+      const row = Object.assign(odd, { ...rule, attributes: ['*'] });
+      expect(() => ac.setGrants([row as any])).toThrow('Invalid IAccessInfo');
+    }
     // what it is, where errors may say
     const open = new AccessControl({}, { engine: { safeErrors: false } });
     expect(() => open.grant(JSON.parse('{"role":"u","__proto__":{}}'))).toThrow('__proto__');
