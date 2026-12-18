@@ -185,7 +185,7 @@ function inspectGrantsList(list: IGrantsList, pathPrefix: string, opts: INameOpt
   const grants: IGrants = {};
   const rows = list
     .filter(Boolean)
-    .map((item) => (type(item) === 'object' ? ruleFieldsOf(item, opts) : item));
+    .map((item) => (typeof item === 'object' ? ruleFieldsOf(item, opts) : item));
   // a row with no more than a role and an empty `$extend` is for a role without rules
   const columns = [
     'resource',
@@ -216,9 +216,13 @@ function inspectGrantsList(list: IGrantsList, pathPrefix: string, opts: INameOpt
     const isDenied =
       isDenyEffect(item.effect, opts) || isMarkedDenied((item as IAccessInfo).denied, opts);
     // (`any` and all attributes say what the inheritance does)
-    const isAll = (value: unknown) => toStringArray(value).join() === '*';
+    const isAny = (value: unknown) => typeof value === 'string' && value.trim() === 'any';
+    const isAll = (value: unknown) => {
+      const list = toStringArray(value);
+      return list.length === 1 && list[0] === '*';
+    };
     const isLimited =
-      (!isOmitted(item.possession) && String(item.possession).trim() !== 'any') ||
+      (!isOmitted(item.possession) && !isAny(item.possession)) ||
       (!isOmitted(item.attributes) && !isAll(item.attributes));
     if (!isNoCondition(item.condition) || isDenied || isLimited) {
       throw new AccessControlError(

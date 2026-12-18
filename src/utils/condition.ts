@@ -522,7 +522,7 @@ export function compileCondition(
       return (args === undefined ? { fn } : { fn, args: copyOf(args) }) as ConditionJSON;
     }
     for (const key of ['and', 'or']) {
-      if (has(key) && Array.isArray(node[key]) && (node[key] as unknown[]).length === 0) {
+      if (Array.isArray(node[key]) && (node[key] as unknown[]).length === 0) {
         // it would always hold, or never
         throw new AccessControlError(`"${key}" expects at least one condition.`, { code: ic });
       }

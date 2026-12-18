@@ -1591,7 +1591,7 @@ describe('Adversarial: a call that is refused changes nothing, and a check asks 
     const rule = { role: 'u', resource: 'p', action: 'read' };
     const inherited = (proto: object, own: object = rule) =>
       Object.assign(Object.create(proto), own);
-    const refused = 'Its fields must be its own';
+    const refused = 'Its fields must be values of its own';
     for (const proto of [
       { possession: 'own' },
       { attributes: ['x'] },
@@ -1607,6 +1607,27 @@ describe('Adversarial: a call that is refused changes nothing, and a check asks 
     expect(() => ac.grant(inherited({ role: 'admin' }, { resource: 'p', action: 'read' }))).toThrow(
       refused
     );
+    // nor hidden, or a getter of its own: a copy would lose it
+    const hidden = Object.defineProperty({ ...rule }, 'denied', { value: true });
+    expect(() => ac.grant(hidden)).toThrow(refused);
+    expect(() =>
+      ac.grant({
+        ...rule,
+        get possession() {
+          return 'own';
+        }
+      } as any)
+    ).toThrow(refused);
+    // an inheritance row too, one with a type tag, and a row that is no object at all
+    expect(() => ac.setGrants([rule, inherited({ $extend: ['u'] }, { role: 'v' })])).toThrow(
+      refused
+    );
+    const tagged = inherited({ $extend: ['u'] }, { role: 'v', [Symbol.toStringTag]: 'Row' });
+    expect(() => ac.setGrants([rule, tagged])).toThrow(refused);
+    expect(() => ac.setGrants(['u' as any])).toThrow('Invalid IAccessInfo');
+    // what it is, where errors may say
+    const open = new AccessControl({}, { engine: { safeErrors: false } });
+    expect(() => open.grant(JSON.parse('{"role":"u","__proto__":{}}'))).toThrow('__proto__');
     class Rule {
       role = 'u';
       resource = 'p';
@@ -1669,8 +1690,10 @@ describe('Adversarial: a call that is refused changes nothing, and a check asks 
     const base = { role: 'u', resource: 'p', action: 'read' };
     for (const extra of [
       { possession: 'own' },
+      { possession: Object.create(null) },
       { attributes: ['title'] },
-      { attributes: '!body' }
+      { attributes: '!body' },
+      { attributes: [Object.create(null)] }
     ]) {
       expect(() => ac.setGrants([base, { role: 'v', $extend: ['u'], ...extra } as any])).toThrow(
         'A row is either a rule or has "$extend"'
@@ -1679,7 +1702,7 @@ describe('Adversarial: a call that is refused changes nothing, and a check asks 
     // empty, as in a column of a table, they are fine; and so is what says all of it
     for (const extra of [
       { possession: '', attributes: [] },
-      { possession: 'any', attributes: '*' }
+      { possession: ' any ', attributes: '*' }
     ]) {
       ac.setGrants([base, { role: 'v', $extend: ['u'], ...extra } as any]);
       expect(ac.tryCan('v').readAny('p').granted).toBe(true);
