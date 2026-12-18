@@ -1587,6 +1587,10 @@ describe('Adversarial: a call that is refused changes nothing, and a check asks 
         'Invalid condition'
       );
     }
+    // nor what it inherits next to its own
+    const own = Object.assign(Object.create({ or: [] }), { and: ['$.a == 1'] });
+    ac.grant('u').where(own).readAny('c');
+    expect(ac.can('u', { a: 1 }).readAny('c').granted).toBe(true);
     // inherited, a field would weaken a deny (`own`, attributes, a condition) or name a role
     const rule = { role: 'u', resource: 'p', action: 'read' };
     const inherited = (proto: object, own: object = rule) =>
@@ -1627,6 +1631,9 @@ describe('Adversarial: a call that is refused changes nothing, and a check asks 
     expect(() => ac.setGrants([rule, tagged])).toThrow(refused);
     expect(() => ac.setGrants(['u' as any])).toThrow('Invalid IAccessInfo');
     // nor one that is not a plain object, with the fields of a rule
+    // (a type tag with no word is that of a plain object)
+    const wordless = { role: 'v', $extend: ['u'], [Symbol.toStringTag]: '!!' };
+    expect(() => ac.setGrants([rule, wordless as any])).not.toThrow();
     for (const odd of [[], new Date(0), new Map(), { [Symbol.toStringTag]: 'Grant' }]) {
       const row = Object.assign(odd, { ...rule, attributes: ['*'] });
       expect(() => ac.setGrants([row as any])).toThrow('Invalid IAccessInfo');

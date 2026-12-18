@@ -10,10 +10,9 @@ import type { UnknownObject } from '../types/index.js';
  * @param o
  */
 export function type(o: unknown): string {
-  return Object.prototype.toString
-    .call(o)
-    .match(/\s(\w+)/i)[1]
-    .toLowerCase();
+  // the first word of its type tag. one with none (`''`, `'!!'`) names no other type
+  const word = /\s(\w+)/.exec(Object.prototype.toString.call(o));
+  return word ? word[1].toLowerCase() : 'object';
 }
 
 /**
